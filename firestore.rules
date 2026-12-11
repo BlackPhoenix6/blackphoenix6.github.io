@@ -1,0 +1,14 @@
+rules_version = '2';
+
+// Regeln für die Firestore-Datenbank des Tippspiels.
+// Jeder mit dem Link darf lesen und schreiben, aber nur in den vier Sammlungen
+// des Tippspiels und nur bis Ende Februar 2027 (danach ist alles nur noch lesbar).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{col}/{id} {
+      allow read: if col in ['players', 'rounds', 'tips', 'meta'];
+      allow write: if col in ['players', 'rounds', 'tips', 'meta']
+                   && request.time < timestamp.date(2027, 3, 1);
+    }
+  }
+}
