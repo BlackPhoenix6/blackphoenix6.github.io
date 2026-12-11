@@ -90,7 +90,9 @@ Browser speichern die Dateien eine Weile zwischen. Wenn du etwas änderst, zähl
 Es liest die Turnierbäume auf der englischen Wikipedia-Seite der WM und
 - trägt Ergebnisse ein, aber nur bei Spielen, die noch keins haben (Korrekturen von Hand bleiben),
 - legt Spiele der nächsten Runde an, sobald beide Spieler feststehen (ohne Uhrzeit!),
-- sperrt ein Spiel, sobald Wikipedia einen Zwischenstand zeigt.
+- sperrt ein Spiel, sobald Wikipedia einen Zwischenstand zeigt,
+- trägt aus dem Spielplan-Abschnitt („Schedule“) die Startzeit ein, wenn ein Spiel noch keine hat.
+  Das ist der Beginn der Session: Ab dann sind alle Spiele dieser Session gesperrt.
 
-Uhrzeiten für neue Spiele trägt man im Admin-Bereich bei „Beginn“ ein.
+Eine Uhrzeit, die schon drinsteht (z. B. von Hand eingetragen), wird nicht überschrieben.
 Läufe ansehen oder per Hand starten: Repo auf GitHub → **Actions** → „WM-Ergebnisse eintragen“.

@@ -10,7 +10,10 @@ Was das Skript macht:
   (von Hand korrigierte Ergebnisse werden nie überschrieben)
 - legt Spiele der nächsten Runde an, sobald beide Spieler feststehen
 - sperrt Tipps für ein Spiel, sobald Wikipedia einen Zwischenstand zeigt
+- trägt aus dem Wikipedia-Spielplan die Startzeit ein, wenn ein Spiel noch keine hat
+  (Startzeit = Beginn der Session; ab dann sind alle Spiele der Session gesperrt)
 """
+import datetime
 import json
 import random
 import re
@@ -94,6 +97,44 @@ def wiki_matches(text):
     return out
 
 
+MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july",
+                                      "august", "september", "october", "november", "december"], 1)}
+
+
+def schedule_slots(text):
+    """Spielplan-Abschnitt lesen: [(Startzeit deutsch 'YYYY-MM-DDTHH:MM', Spieler 1, Spieler 2), ...]"""
+    i, j = text.find("==Schedule=="), text.find("==Draw==")
+    if i < 0:
+        return []
+    sched = text[i:j if j > i else None]
+    slots = []
+    days = re.split(r"\{\{hidden begin[^}]*?title=", sched)[1:]
+    for day in days:
+        dm = re.match(r"\s*\w+,\s*(\d{1,2})\s+(\w+)\s+(\d{4})", day)
+        if not dm or dm.group(2).lower() not in MONTHS:
+            continue
+        date = datetime.date(int(dm.group(3)), MONTHS[dm.group(2).lower()], int(dm.group(1)))
+        for tbl in re.split(r"\n\{\|", day)[1:]:
+            tm = re.search(r"session\s*\((\d{1,2}):(\d{2})\s*GMT\)", tbl, re.I)
+            if not tm:
+                continue
+            gmt = datetime.datetime.combine(date, datetime.time(int(tm.group(1)), int(tm.group(2))))
+            local = gmt + datetime.timedelta(hours=1)  # GMT -> deutsche Winterzeit (MEZ)
+            for row in re.findall(r"\n\|\s*'''\d+'''\s*\|\|(.*)", tbl):
+                cells = [c.strip() for c in row.split("||")]
+                if cells and ("rowspan" in cells[0] or re.fullmatch(r"(\d|QF|SF|F|Final)", cells[0])):
+                    cells = cells[1:]
+                # Zell-Formatierung wie 'style="..." |' vor dem Inhalt entfernen
+                cells = [re.sub(r'^(?:[\w-]+\s*=\s*"[^"]*"\s*)+\|', "", c).strip() for c in cells]
+                if len(cells) >= 3:
+                    p1, p2 = clean_name(cells[0]), clean_name(cells[2])
+                    if p1.upper() in ("TBD", "TBC") or p2.upper() in ("TBD", "TBC"):
+                        continue
+                    if p1 and p2:
+                        slots.append((local.strftime("%Y-%m-%dT%H:%M"), p1, p2))
+    return slots
+
+
 # ---------- Namen vergleichen ----------
 def norm(s):
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
@@ -154,7 +195,8 @@ def new_id():
 
 
 def main():
-    wm = wiki_matches(fetch_wikitext())
+    text = fetch_wikitext()
+    wm = wiki_matches(text)
     rounds = {r["name"]: r for r in load_rounds()}
     log, unmatched = [], 0
 
@@ -194,7 +236,20 @@ def main():
             r["_changed"] = True
             log.append(f"  🔒 läuft gerade, Tipps gesperrt: {m['p1']} - {m['p2']}")
 
-    print(f"Wikipedia: {len(wm)} Paarungen gelesen, {unmatched} aus der 1. Runde nicht zugeordnet")
+    # Startzeiten aus dem Spielplan für Spiele, die noch keine haben
+    slots = schedule_slots(text)
+    for start, p1, p2 in slots:
+        for r in rounds.values():
+            for m in r["matches"]:
+                if not m.get("start") and not m.get("result") and (
+                        (same_player(m["p1"], p1) and same_player(m["p2"], p2))
+                        or (same_player(m["p1"], p2) and same_player(m["p2"], p1))):
+                    m["start"] = start
+                    r["_changed"] = True
+                    log.append(f"  🕒 Startzeit ({r['name']}): {m['p1']} - {m['p2']} ab {start}")
+
+    print(f"Wikipedia: {len(wm)} Paarungen und {len(slots)} Spielplan-Einträge gelesen, "
+          f"{unmatched} aus der 1. Runde nicht zugeordnet")
     print("\n".join(log) or "  keine Änderungen")
     for r in rounds.values():
         if r["_changed"]:
