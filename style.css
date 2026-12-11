@@ -207,3 +207,15 @@ details summary { cursor: pointer; color: var(--gold); font-weight: 600; }
 .champ-k { font-size: .75rem; color: var(--gold); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
 .champ-n { font-size: 1.15rem; font-weight: 800; margin-top: 4px; }
 .legend-b { margin-top: 6px; }
+
+/* Filter auf der Tipp-Seite */
+.filterbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.fchips { display: flex; gap: 6px; flex-wrap: wrap; }
+.fchip { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: .82rem; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.fchip:hover { color: var(--text); border-color: var(--muted); }
+.fchip.on { background: var(--card); color: var(--text); border-color: var(--gold); }
+.fchip .fcount { font-size: .72rem; background: var(--bg2); border-radius: 999px; padding: 1px 7px; color: var(--muted); }
+.fchip.hot .fcount { background: var(--gold); color: #1a1a1a; font-weight: 700; }
+.fchip.sortbtn { border-style: dashed; }
+.linkbtn { background: none; border: none; color: var(--gold); font: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
+.center { text-align: center; }

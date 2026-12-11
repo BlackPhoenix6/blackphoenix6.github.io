@@ -1,4 +1,4 @@
-import { createStore } from './store.js?v=3';
+import { createStore } from './store.js?v=4';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
@@ -20,6 +20,10 @@ let selRound = null;
 let adminRound = null;
 let loadError = null;
 let bracketSec = null; // 0–7 = Sektion, 8 = Finalrunden
+// Filter/Sortierung der Spiele auf der Tipp-Seite (wird im Browser gemerkt)
+let tipFilter = localStorage.getItem('dwm_filter') || 'alle';
+let tipSort = localStorage.getItem('dwm_sort') || 'zeit';
+const keepShown = new Set(); // gerade getippte Spiele bleiben sichtbar, bis man den Filter wechselt
 
 const $app = document.getElementById('app');
 const TABS = [
@@ -165,6 +169,33 @@ function viewTippen() {
   const tippedOpen = openMs.filter(m => pick(r.id, me, m.id)).length;
   const myPts = ms.reduce((s, m) => s + (m.result ? points(pick(r.id, me, m.id), m.result) : 0), 0);
 
+  // Filter: welche Spiele gehören in welche Gruppe?
+  const FILTERS = [
+    ['alle', 'Alle', () => true],
+    ['tippen', 'Noch tippen', m => !isLocked(r, m) && !pick(r.id, me, m.id)],
+    ['getippt', 'Getippt', m => !isLocked(r, m) && pick(r.id, me, m.id)],
+    ['laeuft', 'Gesperrt', m => isLocked(r, m) && !m.result],
+    ['fertig', 'Ergebnis', m => !!m.result],
+  ];
+  const fn = (FILTERS.find(f => f[0] === tipFilter) || FILTERS[0])[2];
+  let shown = ms.filter(m => fn(m) || keepShown.has(m.id));
+  if (tipSort === 'neu') shown = shown.slice().reverse();
+  const filterBar = ms.length ? `
+  <div class="filterbar">
+    <div class="fchips">${FILTERS.map(([k, label, f]) => {
+      const n = ms.filter(f).length;
+      if (!n && k !== 'alle' && k !== tipFilter) return '';
+      return `<button class="fchip ${tipFilter === k ? 'on' : ''} ${k === 'tippen' && n ? 'hot' : ''}" data-act="tipfilter" data-id="${k}">${label} <span class="fcount">${n}</span></button>`;
+    }).join('')}</div>
+    <button class="fchip sortbtn" data-act="tipsort" title="Reihenfolge umdrehen">${tipSort === 'neu' ? '↑ Späteste zuerst' : '↓ Früheste zuerst'}</button>
+  </div>` : '';
+  const emptyMsg = {
+    tippen: '🎯 Alles getippt! Hier ist gerade nichts mehr offen.',
+    getippt: 'Du hast in dieser Runde noch kein offenes Spiel getippt.',
+    laeuft: 'Gerade läuft kein Spiel.',
+    fertig: 'Noch keine Ergebnisse in dieser Runde.',
+  }[tipFilter] || 'Keine Spiele.';
+
   return `
   <div class="pills">${rounds.map(x => {
     const n = openUntipped(x);
@@ -182,7 +213,10 @@ function viewTippen() {
     </div>
   </section>
 
-  ${ms.length ? ms.map(m => matchCard(r, m)).join('') : '<p class="card muted">In dieser Runde sind noch keine Spiele eingetragen.</p>'}`;
+  ${filterBar}
+  ${!ms.length ? '<p class="card muted">In dieser Runde sind noch keine Spiele eingetragen.</p>'
+    : shown.length ? shown.map(m => matchCard(r, m)).join('')
+    : `<p class="card muted center">${emptyMsg} <button class="linkbtn" data-act="tipfilter" data-id="alle">Alle Spiele zeigen</button></p>`}`;
 }
 
 function matchCard(r, m) {
@@ -635,7 +669,9 @@ const findMatch = (ms, mid) => ms.find(m => m.id === mid);
 const actions = {
   login: el => { me = el.dataset.id; localStorage.setItem('dwm_me', me); selRound = null; render(); },
   logout: () => { me = null; localStorage.removeItem('dwm_me'); location.hash = '#tippen'; render(); },
-  selround: el => { selRound = el.dataset.id; render(); },
+  selround: el => { selRound = el.dataset.id; keepShown.clear(); render(); },
+  tipfilter: el => { tipFilter = el.dataset.id; localStorage.setItem('dwm_filter', tipFilter); keepShown.clear(); render(); },
+  tipsort: () => { tipSort = tipSort === 'neu' ? 'zeit' : 'neu'; localStorage.setItem('dwm_sort', tipSort); render(); },
   bracketsec: el => { bracketSec = +el.dataset.id; render(); },
   gotoround: el => { selRound = el.dataset.id; location.hash = '#tippen'; window.scrollTo(0, 0); },
   adminround: el => { adminRound = el.dataset.id; render(); },
@@ -643,6 +679,7 @@ const actions = {
     const { rid, mid, val } = el.dataset;
     const r = S.rounds[rid], m = findMatch(r.matches || [], mid);
     if (!m || isLocked(r, m)) { toast('Das Spiel ist schon gesperrt.'); render(); return; }
+    keepShown.add(mid); // bleibt sichtbar, damit man den Tipp noch ändern kann
     await store.set('tips', `${rid}_${me}`, { roundId: rid, playerId: me, picks: { [mid]: val } });
     toast('Tipp gespeichert ✓');
   },
