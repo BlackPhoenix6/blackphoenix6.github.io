@@ -103,6 +103,35 @@ function newGame(players = st.sel.map(name => ({ name, dev: '' })), opts = st, s
   st.screen = 'play';
 }
 
+// ---------- Kleine Überraschungen ----------
+// Sprüche kommen nur bei besonderen Würfen und nur manchmal, damit sie nicht nerven.
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const maybe = (p, a, b) => Math.random() < p ? a : b;
+function turnMsg(p, total, bust, darts) {
+  const n = esc(p.name);
+  if (bust) return maybe(0.3, pick([
+    `😬 Überworfen! Rechnen nach dem dritten Bier ist halt schwer. ${n} bleibt bei ${p.score}.`,
+    `😬 Überworfen. Sheesh. ${n} bleibt bei ${p.score}.`,
+  ]), `😬 Überworfen! ${n} bleibt bei ${p.score}.`);
+  if (total === 180) return '🎯🎯🎯 ONE HUNDRED AND EIGHTY!' + maybe(0.5, pick([' +1000 Aura ✨', ' Absolut goated 🐐', ' Das geht aufs Haus 🍻']), '');
+  if (darts.length === 3 && darts.every(d => d.h.v === 50)) return '🐂🐂🐂 Dreimal Bull. No cap, das ist wild.';
+  if (total >= 140) return `🔥 Starke Aufnahme: ${total}!`;
+  if (p.score === 67 && st.g.mode !== 'jagd') return `${n} wirft ${total}. Rest: 6️⃣7️⃣ 🤷`;
+  if (total === 100) return maybe(0.5, '💯 Ton! Läuft bei dir.', `${n} wirft 100.`);
+  if (total === 67) return '6️⃣7️⃣ … ja, genau die. 🤷';
+  if (total === 69) return 'Nice. 😏';
+  if (total === 26) return maybe(0.6, '🛏️🍳 26, der Klassiker: „Bed & Breakfast“.', `${n} wirft 26.`);
+  if (total === 0) return maybe(0.45, pick([
+    '🙈 Bro hat die Scheibe gesehen und sich dagegen entschieden.',
+    '💀 Keine Punkte. −1000 Aura.',
+    '🍺 War das Bier schuld? Wir sagen ja.',
+  ]), '🙈 Keine Punkte in dieser Aufnahme.');
+  if (total < 10) return maybe(0.3, `${total} Punkte. Lowkey cringe, aber wir reden nicht drüber. 🤐`, `${n} wirft ${total}.`);
+  return `${n} wirft ${total}.`;
+}
+// Stufe „Kneipe“: Die Hand zittert ein bisschen, solange man den Dart hält 🍺
+const sway = () => st.g?.level === 'kneipe' ? Math.sin(performance.now() / 330) * 6 : 0;
+
 // ---------- Spiellogik ----------
 function throwDart(x, y) {
   const g = st.g;
@@ -123,7 +152,7 @@ function throwDart(x, y) {
     if (bust) { p.score = g.turnStart; endTurn(true); }
     else {
       p.score = ns;
-      if (ns === 0) { endTurn(false); g.winner = p.name; g.msg = `🏆 Game shot! ${esc(p.name)} checkt ${g.turnStart} aus.`; }
+      if (ns === 0) { endTurn(false); g.winner = p.name; g.msg = `🏆 Game shot! ${esc(p.name)} checkt ${g.turnStart} aus.${maybe(0.35, ' Die Runde geht auf dich 🍻', '')}`; }
       else if (g.darts.length === 3) endTurn(false);
     }
   }
@@ -136,11 +165,7 @@ function endTurn(bust) {
   p.turns.push(bust ? -1 : total);
   p.scored += total;
   p.best = Math.max(p.best, total);
-  if (bust) g.msg = `😬 Überworfen! ${esc(p.name)} bleibt bei ${p.score}.`;
-  else if (total === 180) g.msg = '🎯🎯🎯 ONE HUNDRED AND EIGHTY!';
-  else if (total >= 140) g.msg = `🔥 Starke Aufnahme: ${total}!`;
-  else if (total === 0) g.msg = '🙈 Keine Punkte in dieser Aufnahme.';
-  else g.msg = `${esc(p.name)} wirft ${total}.`;
+  g.msg = turnMsg(p, total, bust, g.darts);
   if (g.mode === 'jagd' && g.players.every(q => q.turns.length >= MODES.jagd.turns)) {
     const top = Math.max(...g.players.map(q => q.score));
     const winners = g.players.filter(q => q.score === top).map(q => q.name);
@@ -504,7 +529,7 @@ function draw() {
   // Dart in der Hand oder auf dem Ruheplatz
   const canThrow = g && !g.pending && !g.winner && myTurn() && !cv.fly && g.darts.length < 3;
   if (canThrow) {
-    const p = cv.hold ? cv.hold.pos : REST;
+    const p = cv.hold ? { x: cv.hold.pos.x + sway(), y: cv.hold.pos.y } : REST;
     drawDart(x, p.x, p.y, 1.3, 0);
     if (!cv.hold) {
       x.fillStyle = 'rgba(243,234,215,.55)'; x.font = '600 15px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -605,11 +630,12 @@ function onUp(e) {
   // Richtung = Wischrichtung, Weite = Schwung (stärker -> weiter oben)
   // dist = wie weit der Dart nach oben fliegt: normaler Schwung (V0) -> Höhe des Bulls
   const lvl = LEVELS[st.g.level];
+  const sx = h.pos.x + sway();
   const dist = h.pos.y + RANGE * Math.log(speed / V0) / Math.log(BASE);
-  const lx = h.pos.x + (vx / -vy) * dist + gauss() * lvl.spread;
+  const lx = sx + (vx / -vy) * dist + gauss() * lvl.spread;
   const ly = h.pos.y - dist + gauss() * lvl.spread;
-  cv.trail = { x0: h.pos.x, y0: h.pos.y, x1: lx, y1: ly };
-  startFly({ x0: h.pos.x, y0: h.pos.y, x1: lx, y1: ly, t0: now, dur: 230, ang: Math.atan2(lx - h.pos.x, -(ly - h.pos.y)) });
+  cv.trail = { x0: sx, y0: h.pos.y, x1: lx, y1: ly };
+  startFly({ x0: sx, y0: h.pos.y, x1: lx, y1: ly, t0: now, dur: 230, ang: Math.atan2(lx - sx, -(ly - h.pos.y)) });
 }
 
 // ---------- Ansichten ----------
@@ -618,7 +644,9 @@ function avg(p) {
   const g = st.g;
   const open = g && g.players[g.cur] === p && !g.pending && !g.winner ? g.darts.length : 0;
   const d = p.darts - open;
-  return d > 0 ? (p.scored / d * 3).toFixed(1) : '–';
+  if (d <= 0) return '–';
+  const v = (p.scored / d * 3).toFixed(1);
+  return Math.floor(+v) === 67 ? v + ' 🤷' : v; // 6-7 …
 }
 
 function renderPlay() {
@@ -929,6 +957,7 @@ function onSubmit(e) {
   e.preventDefault();
   const n = f.guest.value.trim().replace(/\s+/g, ' ');
   if (!n) return;
+  if (/^6\s*-?\s*7$/.test(n)) ctx.toast('6️⃣7️⃣ 🤷 …okay, wenn du meinst.');
   if (!st.guests.includes(n) && !ctx.players().includes(n)) st.guests.push(n);
   if (!st.sel.includes(n) && st.sel.length < MAX_PLAYERS) st.sel.push(n);
   render();
@@ -978,6 +1007,11 @@ export function showGame(el, c) {
   ctx = c;
   if (root !== el) {
     root = el;
+    const h = new Date().getHours();
+    if (h < 5 && !sessionStorage.getItem('dwm_nacht')) {
+      sessionStorage.setItem('dwm_nacht', '1');
+      setTimeout(() => ctx.toast(`🌙 ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr und noch am Darten? Respekt. Wasser zwischendurch 💧`), 1200);
+    }
     el.addEventListener('click', onClick);
     el.addEventListener('submit', onSubmit);
     window.addEventListener('resize', () => { if (st.screen === 'play' && !root.hidden) setupCanvas(); });

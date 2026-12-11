@@ -1,6 +1,6 @@
-import { createStore } from './store.js?v=9';
-import { showGame } from './game.js?v=9';
-import { cupView, cupClick, cupForm, cupChange, cupOpenCount } from './cup.js?v=9';
+import { createStore } from './store.js?v=10';
+import { showGame } from './game.js?v=10';
+import { cupView, cupClick, cupForm, cupChange, cupOpenCount } from './cup.js?v=10';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
@@ -211,7 +211,7 @@ function viewTippen() {
     <button class="fchip sortbtn" data-act="tipsort" title="Reihenfolge umdrehen">${tipSort === 'neu' ? '↑ Späteste zuerst' : '↓ Früheste zuerst'}</button>
   </div>` : '';
   const emptyMsg = {
-    tippen: '🎯 Alles getippt! Hier ist gerade nichts mehr offen.',
+    tippen: '🎯 Alles getippt! Hier ist gerade nichts mehr offen. Zeit für ein Kaltgetränk 🍻',
     getippt: 'Du hast in dieser Runde noch kein offenes Spiel getippt.',
     laeuft: 'Gerade läuft kein Spiel.',
     fertig: 'Noch keine Ergebnisse in dieser Runde.',
@@ -887,6 +887,26 @@ const gameCtx = {
 const cupCtx = () => ({
   T: S.meta.cup || null, meta: S.meta, store, admin: adminOk, tippId: me, tippName: (me && S.players[me]?.name) || '',
   toast, render, gameCtx,
+});
+
+// Easter Egg: 5× schnell aufs Logo tippen -> Prost! 🍻
+let logoTaps = [];
+document.querySelector('.logo')?.addEventListener('click', () => {
+  const now = Date.now();
+  logoTaps = [...logoTaps.filter(t => now - t < 2500), now];
+  if (logoTaps.length < 5) return;
+  logoTaps = [];
+  toast('Prost! 🍻');
+  for (let i = 0; i < 28; i++) {
+    const e = document.createElement('span');
+    e.className = 'rain';
+    e.textContent = ['🍺', '🍻', '🎯', '🥨', '🎯', '6️⃣7️⃣'][i % 6];
+    e.style.left = Math.random() * 100 + 'vw';
+    e.style.animationDelay = Math.random() * 0.9 + 's';
+    e.style.fontSize = 18 + Math.random() * 18 + 'px';
+    document.body.appendChild(e);
+    setTimeout(() => e.remove(), 3500);
+  }
 });
 
 // ---------- Start ----------

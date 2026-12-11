@@ -8,7 +8,7 @@
 // Alles steht im Dokument meta/cup. Tabellen, Bracket, Fristen und Sieger werden daraus bei jedem
 // Anzeigen neu berechnet. Deshalb muss niemand "die nächste Runde anlegen": Sobald zwei Gegner
 // feststehen, ist ihr Spiel freigeschaltet.
-import { cupSolo, cupLive } from './game.js?v=9';
+import { cupSolo, cupLive } from './game.js?v=10';
 
 const DAY = 86400000;
 const ROOM_TTL = 3 * 3600 * 1000;
@@ -308,6 +308,7 @@ function champCard(X) {
     <div class="g-trophy">🏆</div>
     <div class="muted small">Sieger des Dart-Cups</div>
     <h2>${X.champion ? esc(X.name(X.champion)) : 'niemand'}</h2>
+    ${X.champion ? `<div class="muted small">${['Absolut goated 🐐', 'Die nächste Runde geht auf den Champion 🍻', 'Aura: unendlich ✨'][hash(X.champion) % 3]}</div>` : ''}
   </section>`;
 }
 
@@ -378,7 +379,7 @@ function myCard(X, me) {
     if (out) empty = '<p class="muted">Du hast aufgegeben.</p>';
     else if (X.champion === me) empty = '<p>🏆 Du hast den Cup gewonnen! Glückwunsch!</p>';
     else if (stillIn) empty = '<p class="muted">Gerade nichts zu tun. Dein nächstes Spiel wartet noch auf den Gegner.</p>';
-    else empty = '<p class="muted">Du bist ausgeschieden. Danke fürs Mitspielen! 🍻</p>';
+    else empty = `<p class="muted">Du bist ausgeschieden. ${['Danke fürs Mitspielen! 🍻', 'Kopf hoch, das nächste Bier wartet schon. 🍺', 'GG. Nächstes Mal ist es deins. 🫡'][hash(me) % 3]}</p>`;
   }
   return `<section class="card">
     <div class="between"><h3>🎯 Deine Spiele <span class="muted small">(${name})</span></h3><button class="link small" data-cup="notme">nicht du?</button></div>

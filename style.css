@@ -301,3 +301,5 @@ details summary { cursor: pointer; color: var(--gold); font-weight: 600; }
 .cup-tab tr.q td:first-child { box-shadow: inset 3px 0 0 var(--green); padding-left: 8px; }
 .danger-t { color: var(--red); }
 .right { text-align: right; }
+.rain { position: fixed; top: -50px; z-index: 50; pointer-events: none; animation: rain 2.4s ease-in forwards; }
+@keyframes rain { to { transform: translateY(110vh) rotate(200deg); opacity: .6; } }
