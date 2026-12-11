@@ -78,3 +78,8 @@ python3 -m http.server 8123
 ```
 
 Danach <http://localhost:8123> öffnen. Ohne Firebase-Konfiguration läuft die Seite im Demo-Modus.
+
+## Updates veröffentlichen
+
+Browser speichern die Dateien eine Weile zwischen. Wenn du etwas änderst, zähl die Versionsnummer
+`?v=2` hoch (in `index.html`, `app.js` und `store.js`), damit alle sofort die neue Version bekommen.

@@ -1,4 +1,4 @@
-import { createStore } from './store.js';
+import { createStore } from './store.js?v=2';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
