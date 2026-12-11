@@ -2,7 +2,7 @@ name: WM-Ergebnisse eintragen
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # alle 15 Minuten (GitHub startet manchmal etwas später)
+    - cron: "7,22,37,52 * * * *"   # alle 15 Minuten, bewusst nicht zur vollen Viertelstunde (da ist GitHub oft überlastet)
   workflow_dispatch:          # auf GitHub unter "Actions" auch per Hand startbar
 
 permissions:
