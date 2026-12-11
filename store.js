@@ -1,11 +1,12 @@
 // Datenspeicher: Firebase Firestore (online, für alle geteilt)
 // oder Demo-Modus (localStorage, nur dieser Browser).
-import { firebaseConfig } from './config.js?v=2';
+import { firebaseConfig } from './config.js?v=3';
 
 const COLLECTIONS = ['players', 'rounds', 'tips', 'meta'];
 
 export async function createStore(onChange, onError) {
-  if (firebaseConfig && firebaseConfig.apiKey) {
+  const forceDemo = new URLSearchParams(location.search).has('demo'); // zum Testen: ...?demo
+  if (firebaseConfig && firebaseConfig.apiKey && !forceDemo) {
     return firebaseStore(onChange, onError);
   }
   return localStore(onChange);

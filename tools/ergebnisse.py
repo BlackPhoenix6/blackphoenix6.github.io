@@ -80,20 +80,30 @@ def parse_bracket(block):
                 "p2": clean_name(fields.get((rd, "team", b), "")),
                 "s1": clean_score(fields.get((rd, "score", a), "")),
                 "s2": clean_score(fields.get((rd, "score", b), "")),
+                "seed1": clean_seed(fields.get((rd, "seed", a), "")),
+                "seed2": clean_seed(fields.get((rd, "seed", b), "")),
+                "idx": i // 2,  # Nummer des Spiels innerhalb dieser Runde des Baums
             })
     return pairs
 
 
+def clean_seed(v):
+    v = re.sub(r"&nbsp;|<[^>]+>|'''?", "", v).strip()
+    return v if re.fullmatch(r"\d{1,2}|Q", v) else ""
+
+
 def wiki_matches(text):
+    """Alle Paarungen mit Position im Gesamtbaum (pos 0 = oberstes Spiel der Runde)."""
     out = []
-    for blk in re.findall(r"\{\{#invoke:bracket\|16TeamBracket(.*?)\n\}\}", text, re.S):
+    for sec, blk in enumerate(re.findall(r"\{\{#invoke:bracket\|16TeamBracket(.*?)\n\}\}", text, re.S)):
         for p in parse_bracket(blk):
             if p["rd"] in SECTION_ROUNDS:
-                out.append({**p, "round": SECTION_ROUNDS[p["rd"]]})
+                per_sec = 8 >> (int(p["rd"][2]) - 1)  # RD1: 8, RD2: 4, RD3: 2, RD4: 1 Spiele pro Sektion
+                out.append({**p, "round": SECTION_ROUNDS[p["rd"]], "pos": sec * per_sec + p["idx"]})
     for blk in re.findall(r"\{\{8TeamBracket(.*?)\n\}\}", text, re.S):
         for p in parse_bracket(blk):
             if p["rd"] in FINAL_ROUNDS:
-                out.append({**p, "round": FINAL_ROUNDS[p["rd"]]})
+                out.append({**p, "round": FINAL_ROUNDS[p["rd"]], "pos": p["idx"]})
     return out
 
 
@@ -198,7 +208,7 @@ def main():
     text = fetch_wikitext()
     wm = wiki_matches(text)
     rounds = {r["name"]: r for r in load_rounds()}
-    log, unmatched = [], 0
+    log, unmatched, pos_updates = [], 0, 0
 
     for r in rounds.values():
         r["_changed"] = False
@@ -225,6 +235,14 @@ def main():
             log.append(f"  + neues Spiel ({w['round']}): {w['p1']} - {w['p2']}")
             flipped = False
 
+        # Position im Turnierbaum und Setzplätze (für den Reiter "Turnierbaum")
+        seed1, seed2 = (w["seed2"], w["seed1"]) if flipped else (w["seed1"], w["seed2"])
+        info = {"pos": w["pos"], "seed1": seed1, "seed2": seed2}
+        if any(m.get(k) != v for k, v in info.items()):
+            m.update(info)
+            r["_changed"] = True
+            pos_updates += 1
+
         s1, s2 = (w["s2"], w["s1"]) if flipped else (w["s1"], w["s2"])
         done = s1 is not None and s2 is not None and max(s1, s2) == n and min(s1, s2) < n
         if done and not m.get("result"):
@@ -250,6 +268,8 @@ def main():
 
     print(f"Wikipedia: {len(wm)} Paarungen und {len(slots)} Spielplan-Einträge gelesen, "
           f"{unmatched} aus der 1. Runde nicht zugeordnet")
+    if pos_updates:
+        print(f"  Baum-Position/Setzplatz aktualisiert bei {pos_updates} Spielen")
     print("\n".join(log) or "  keine Änderungen")
     for r in rounds.values():
         if r["_changed"]:

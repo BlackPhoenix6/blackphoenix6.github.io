@@ -1,4 +1,4 @@
-import { createStore } from './store.js?v=2';
+import { createStore } from './store.js?v=3';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
@@ -19,10 +19,11 @@ let adminOk = sessionStorage.getItem('dwm_admin') === '1';
 let selRound = null;
 let adminRound = null;
 let loadError = null;
+let bracketSec = null; // 0–7 = Sektion, 8 = Finalrunden
 
 const $app = document.getElementById('app');
 const TABS = [
-  ['tippen', 'Tippen'], ['rangliste', 'Rangliste'], ['statistik', 'Statistik'], ['admin', 'Admin'],
+  ['tippen', 'Tippen'], ['turnier', 'Turnierbaum'], ['rangliste', 'Rangliste'], ['statistik', 'Statistik'], ['admin', 'Admin'],
 ];
 const currentTab = () => {
   const t = location.hash.slice(1);
@@ -108,7 +109,7 @@ function render() {
 
   if (!ready) { $app.innerHTML = '<p class="muted">Lädt …</p>'; return; }
 
-  const views = { tippen: viewTippen, rangliste: viewRangliste, statistik: viewStatistik, admin: viewAdmin };
+  const views = { tippen: viewTippen, turnier: viewTurnier, rangliste: viewRangliste, statistik: viewStatistik, admin: viewAdmin };
   $app.innerHTML = views[tab]();
 }
 
@@ -244,6 +245,112 @@ function othersTips(r, m) {
     </div>
     <div class="others">${tips.map(({ p, t }) =>
       `<span class="otip ${p.id === me ? 'me' : ''}">${esc(p.name)}: ${esc(fmtTip(m, t))}${m.result ? ptsChip(points(t, m.result)) : ''}</span>`).join('')}</div>`;
+}
+
+// ---------- Ansicht: Turnierbaum ----------
+// Jedes Spiel hat (vom Wikipedia-Skript) eine Position "pos" in seiner Runde.
+// Spiel pos in Runde k+1 = Sieger aus pos*2 und pos*2+1 in Runde k.
+const BR_ROUNDS = ['1. Runde', '2. Runde', '3. Runde', 'Achtelfinale', 'Viertelfinale', 'Halbfinale', 'Finale'];
+const BR_SHORT = ['1. Runde', '2. Runde', '3. Runde', 'Achtelfinale', 'Viertelfinale', 'Halbfinale', 'Finale'];
+
+function brRound(ri) { return sortedRounds().find(r => r.name === BR_ROUNDS[ri]) || null; }
+function brMatch(ri, pos) {
+  const r = brRound(ri);
+  return { r, m: r ? (r.matches || []).find(m => m.pos === pos) || null : null };
+}
+function winnerOf(m) {
+  const res = m && parseRes(m.result);
+  return res ? (res.w === 1 ? { name: m.p1, seed: m.seed1 } : { name: m.p2, seed: m.seed2 }) : null;
+}
+// Spiel an einer Stelle, oder (falls noch nicht angelegt) die bekannten Sieger davor
+function brSlot(ri, pos) {
+  const { r, m } = brMatch(ri, pos);
+  if (m) return { r, m };
+  if (ri === 0) return { r, m: null };
+  const a = winnerOf(brMatch(ri - 1, pos * 2).m), b = winnerOf(brMatch(ri - 1, pos * 2 + 1).m);
+  if (!a && !b) return { r, m: null };
+  return { r, m: { p1: a?.name || '', p2: b?.name || '', seed1: a?.seed || '', seed2: b?.seed || '', virtual: true } };
+}
+
+const fmtShort = iso => new Date(iso).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+function brBox(ri, pos) {
+  const { r, m } = brSlot(ri, pos);
+  if (!m) return `<div class="bm empty"><div class="bp"><span class="bn muted">offen</span></div><div class="bp"><span class="bn muted">offen</span></div></div>`;
+  const res = parseRes(m.result);
+  const row = (side, name, seed, score) => `
+    <div class="bp ${res ? (res.w === side ? 'w' : 'l') : ''}">
+      <span class="seed">${seed ? esc(seed) : ''}</span>
+      <span class="bn">${name ? esc(name) : '<span class="muted">offen</span>'}</span>
+      <span class="bs">${res ? score : ''}</span>
+    </div>`;
+  let foot = '';
+  if (!m.virtual) {
+    const t = me ? pick(r.id, me, m.id) : null;
+    if (m.result) foot = t ? `Dein Tipp ${esc(t)}${ptsChip(points(t, m.result))}` : '';
+    else if (isLocked(r, m)) foot = '🔒 läuft / gesperrt';
+    else foot = `${m.start ? fmtShort(m.start) : 'Zeit offen'}${me ? (t ? ' · <span class="ok">getippt ✓</span>' : ' · <span class="todo">noch tippen!</span>') : ''}`;
+  }
+  const click = m.virtual ? '' : `data-act="gotoround" data-id="${r.id}"`;
+  return `<div class="bm ${m.virtual ? '' : 'click'} ${res ? 'done' : ''}" ${click}>${row(1, m.p1, m.seed1, res?.a)}${row(2, m.p2, m.seed2, res?.b)}${foot ? `<div class="bfoot">${foot}</div>` : ''}</div>`;
+}
+
+function brColumns(cols) {
+  return `<div class="bracketwrap"><div class="bracket">${cols.map((c, ci) => {
+    const slots = [];
+    for (let k = 0; k < c.n; k++) slots.push(`<div class="bslot">${c.box ? c.box() : brBox(c.ri, c.from + k)}</div>`);
+    const pairs = [];
+    if (c.n === 1) pairs.push(`<div class="bpair single">${slots[0]}</div>`);
+    else for (let k = 0; k < c.n; k += 2) pairs.push(`<div class="bpair">${slots[k]}${slots[k + 1]}</div>`);
+    return `<div class="bcol ${ci === 0 ? 'first' : ''} ${ci === cols.length - 1 ? 'last' : ''}">
+      <div class="bhead">${esc(c.title)}</div><div class="bbody">${pairs.join('')}</div></div>`;
+  }).join('')}</div></div>`;
+}
+
+function viewTurnier() {
+  const r1 = brRound(0);
+  if (!r1 || !(r1.matches || []).some(m => typeof m.pos === 'number')) {
+    return `<section class="card empty"><h2>Turnierbaum</h2><p class="muted">Der Turnierbaum erscheint, sobald die Spiele mit ihrer Position im Baum eingetragen sind. Das passiert automatisch über den Wikipedia-Abgleich.</p></section>`;
+  }
+  if (bracketSec === null) bracketSec = (brRound(4)?.matches || []).length ? 8 : 0;
+  const surname = n => (n || '').split(' ').slice(-1)[0];
+  const secName = s => {
+    const top = brMatch(0, s * 8).m;
+    return top ? surname(top.p1) : `Sektion ${s + 1}`;
+  };
+  const champ = winnerOf(brMatch(6, 0).m);
+  const tabs = [...Array(8).keys()].map(s => `<button class="pill ${bracketSec === s ? 'on' : ''}" data-act="bracketsec" data-id="${s}">
+      <span class="muted">${s + 1}</span> ${esc(secName(s))}</button>`).join('')
+    + `<button class="pill ${bracketSec === 8 ? 'on' : ''}" data-act="bracketsec" data-id="8">🏆 Finalrunden</button>`;
+
+  let cols, title, sub;
+  if (bracketSec === 8) {
+    title = 'Finalrunden';
+    sub = 'Viertelfinale bis Finale';
+    cols = [
+      { title: BR_SHORT[4], ri: 4, from: 0, n: 4 },
+      { title: BR_SHORT[5], ri: 5, from: 0, n: 2 },
+      { title: BR_SHORT[6], ri: 6, from: 0, n: 1 },
+      { title: 'Weltmeister', n: 1, box: () => `<div class="bm champ">${champ ? `<div class="champ-k">🏆 Weltmeister</div><div class="champ-n">${esc(champ.name)}</div>` : '<div class="champ-k">🏆</div><div class="muted">noch offen</div>'}</div>` },
+    ];
+  } else {
+    const s = bracketSec;
+    const q = Math.floor(s / 2) + 1;
+    title = `Sektion ${s + 1}`;
+    sub = `${q}. Viertel des Turnierbaums · Siegerin oder Sieger kommt ins Viertelfinale`;
+    cols = [
+      { title: BR_SHORT[0], ri: 0, from: s * 8, n: 8 },
+      { title: BR_SHORT[1], ri: 1, from: s * 4, n: 4 },
+      { title: BR_SHORT[2], ri: 2, from: s * 2, n: 2 },
+      { title: BR_SHORT[3], ri: 3, from: s, n: 1 },
+    ];
+  }
+
+  return `
+  <div class="pills">${tabs}</div>
+  <section class="roundhead"><div><h2>${title}</h2><div class="muted small">${sub}</div></div></section>
+  ${brColumns(cols)}
+  <p class="muted small legend-b">Zahl vor dem Namen = Setzplatz, Q = Qualifikant. Gewinner sind hervorgehoben. Tipp auf ein Spiel, um zur Tipp-Seite der Runde zu kommen.</p>`;
 }
 
 // ---------- Statistik-Berechnung ----------
@@ -529,6 +636,8 @@ const actions = {
   login: el => { me = el.dataset.id; localStorage.setItem('dwm_me', me); selRound = null; render(); },
   logout: () => { me = null; localStorage.removeItem('dwm_me'); location.hash = '#tippen'; render(); },
   selround: el => { selRound = el.dataset.id; render(); },
+  bracketsec: el => { bracketSec = +el.dataset.id; render(); },
+  gotoround: el => { selRound = el.dataset.id; location.hash = '#tippen'; window.scrollTo(0, 0); },
   adminround: el => { adminRound = el.dataset.id; render(); },
   async tip(el) {
     const { rid, mid, val } = el.dataset;
