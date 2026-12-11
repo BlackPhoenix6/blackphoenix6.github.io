@@ -99,8 +99,8 @@ Läufe ansehen oder per Hand starten: Repo auf GitHub → **Actions** → „WM-
 
 ## Dart-Minispiel (Reiter „Minispiel 🎯“)
 
-Auf eine digitale Dartscheibe werfen: Finger oder Maus auf die Scheibe drücken, zielen, loslassen.
-Das Zielkreuz wackelt leicht, und je länger man hält, desto stärker. Auf dem Handy liegt das Kreuz über dem Finger.
+Unten liegt ein Dart: antippen und mit Schwung nach oben wischen. Die Wischrichtung bestimmt links/rechts,
+der Schwung die Höhe (sanft = unten, kräftig = oben). Abstimmen lässt sich das in `game.js` über `V0`, `BASE` und `RANGE`.
 
 - **Modi:** 501 oder 301 (wahlweise mit Double-Out) sowie „Punktejagd“ (5 Aufnahmen, höchste Summe).
   Ergebnisse der Punktejagd landen in einer Bestenliste (Datenbank: `meta/minigame`).

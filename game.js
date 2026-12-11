@@ -1,8 +1,8 @@
 // Dart-Minispiel: auf die Scheibe zielen und werfen.
 // Mehrere Spieler wechseln sich am selben Gerät ab (Handy weitergeben).
 //
-// Steuerung: Finger/Maus auf die Scheibe drücken -> Zielkreuz erscheint und wackelt leicht,
-// beim Loslassen fliegt der Dart. Je länger man hält, desto stärker zittert die Hand.
+// Steuerung: Unten liegt ein Dart. Antippen und mit Schwung nach oben wischen:
+// Wischrichtung = links/rechts, Schwung = Höhe auf der Scheibe.
 
 // Zahlen auf der Scheibe im Uhrzeigersinn, oben beginnend
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
@@ -10,9 +10,9 @@ const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 1
 const R = { bull: 6.35, outer: 15.9, tIn: 99, tOut: 107, dIn: 162, dOut: 170, board: 225 };
 
 const LEVELS = {
-  profi: { label: 'Profi', wobble: 5, spread: 3 },
-  normal: { label: 'Normal', wobble: 8, spread: 4.5 },
-  kneipe: { label: 'Kneipe 🍺', wobble: 13, spread: 7 },
+  profi: { label: 'Profi', spread: 2.5 },
+  normal: { label: 'Normal', spread: 5 },
+  kneipe: { label: 'Kneipe 🍺', spread: 10 },
 };
 const MODES = {
   '501': { label: '501', start: 501 },
@@ -296,21 +296,30 @@ function syncRoom(force = false) {
   const newDart = st.g && remote.darts.length > (st.g.darts?.length || 0);
   st.g = remote;
   st.history = [];
-  if (newDart) cv.anim = performance.now();
+  if (newDart) { // Flug des Darts auch bei den Zuschauern zeigen
+    const d = remote.darts[remote.darts.length - 1];
+    startFly({ x0: REST.x, y0: REST.y, x1: d.x, y1: d.y, t0: performance.now(), dur: 230, ang: Math.atan2(d.x - REST.x, -(d.y - REST.y)), remote: true });
+  }
   if (!wasMine && myTurn() && !remote.winner) { navigator.vibrate?.(120); }
   if (remote.winner) { if (st.screen !== 'over') { st.screen = 'play'; afterChange(true); } else render(); }
   else { st.screen = 'play'; render(); kick(); }
 }
 
 // ---------- Zeichnen ----------
-const cv = { el: null, ctx: null, size: 0, dpr: 1, cache: null, aim: null, raf: 0, anim: 0 };
+// Die Leinwand hat oben die Scheibe und darunter eine Wurfzone, in der der Dart liegt.
+const ZONE = 0.45;              // Höhe der Wurfzone im Verhältnis zur Scheibe
+const REST = { x: 0, y: R.board + 2 * R.board * ZONE * 0.62 }; // Ruheplatz des Darts (mm, relativ zur Bull-Mitte)
+const V0 = 2300;                // "normaler" Wurfschwung in mm/s -> landet auf Höhe des Bulls
+const BASE = 2.2;               // doppelter/halber Schwung (≈ ×2,2) verschiebt den Treffer um RANGE
+const RANGE = 185;              // mm
+const cv = { el: null, ctx: null, size: 0, dpr: 1, cache: null, hold: null, fly: null, trail: null, raf: 0 };
 
 function setupCanvas() {
   const wrap = root.querySelector('.g-boardwrap');
   // so groß wie möglich, aber ganz sichtbar (Seite oben gescrollt)
   const top = wrap.getBoundingClientRect().top + window.scrollY;
-  const avail = Math.min(wrap.clientWidth, 480, Math.max(260, window.innerHeight - top - 10));
-  const size = Math.floor(avail);
+  const availH = Math.max(380, window.innerHeight - top - 10);
+  const size = Math.floor(Math.min(wrap.clientWidth, 460, availH / (1 + ZONE)));
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   if (!cv.el) {
     cv.el = document.createElement('canvas');
@@ -318,14 +327,15 @@ function setupCanvas() {
     cv.el.addEventListener('pointerdown', onDown);
     cv.el.addEventListener('pointermove', onMove);
     cv.el.addEventListener('pointerup', onUp);
-    cv.el.addEventListener('pointercancel', () => { cv.aim = null; draw(); });
+    cv.el.addEventListener('pointercancel', () => { cv.hold = null; draw(); });
     cv.el.addEventListener('contextmenu', e => e.preventDefault());
   }
   if (cv.el.parentNode !== wrap) wrap.appendChild(cv.el);
   if (size !== cv.size || dpr !== cv.dpr) {
     cv.size = size; cv.dpr = dpr;
-    cv.el.width = size * dpr; cv.el.height = size * dpr;
-    cv.el.style.width = cv.el.style.height = size + 'px';
+    const h = Math.round(size * (1 + ZONE));
+    cv.el.width = size * dpr; cv.el.height = h * dpr;
+    cv.el.style.width = size + 'px'; cv.el.style.height = h + 'px';
     cv.ctx = cv.el.getContext('2d');
     cv.cache = drawBoardCache(size * dpr);
   }
@@ -333,6 +343,8 @@ function setupCanvas() {
 }
 
 const scale = () => cv.size / (2 * R.board); // CSS-Pixel pro mm
+const zoneTop = R.board;                      // Oberkante der Wurfzone (mm)
+const zoneBottom = R.board + 2 * R.board * ZONE;
 
 function drawBoardCache(px) {
   const c = document.createElement('canvas');
@@ -377,70 +389,119 @@ function drawBoardCache(px) {
   return c;
 }
 
-function wobble(t, A, ph) {
-  return {
-    x: A * (0.7 * Math.sin(1.9 * t + ph[0]) + 0.3 * Math.sin(4.7 * t + ph[1])),
-    y: A * (0.7 * Math.sin(2.3 * t + ph[2]) + 0.3 * Math.sin(5.3 * t + ph[3])),
-  };
+
+// Ein Dart von der Seite gesehen, Spitze zeigt in Richtung "ang" (0 = nach oben). Längen in mm.
+function drawDart(x, cx, cy, k = 1, ang = 0) {
+  x.save();
+  x.translate(cx, cy); x.rotate(ang); x.scale(k, k);
+  x.lineCap = 'round';
+  // Schatten
+  x.fillStyle = 'rgba(0,0,0,.35)';
+  x.beginPath(); x.ellipse(6, 8, 7, 52, 0, 0, Math.PI * 2); x.fill();
+  // Spitze
+  x.strokeStyle = '#d9d9d9'; x.lineWidth = 2.4;
+  x.beginPath(); x.moveTo(0, -62); x.lineTo(0, -40); x.stroke();
+  // Barrel mit Rillen
+  const g = x.createLinearGradient(-5, 0, 5, 0);
+  g.addColorStop(0, '#6f7a80'); g.addColorStop(.5, '#e6ecef'); g.addColorStop(1, '#5d676c');
+  x.fillStyle = g;
+  x.beginPath(); x.roundRect(-5, -41, 10, 40, 4); x.fill();
+  x.strokeStyle = 'rgba(40,40,40,.55)'; x.lineWidth = 1;
+  for (let yy = -35; yy < -5; yy += 5) { x.beginPath(); x.moveTo(-5, yy); x.lineTo(5, yy); x.stroke(); }
+  // Schaft
+  x.fillStyle = '#1d1d1d';
+  x.fillRect(-2.2, -2, 4.4, 26);
+  // Flights
+  x.fillStyle = '#e23b3b';
+  x.beginPath(); x.moveTo(-2, 10); x.lineTo(-17, 36); x.lineTo(-13, 48); x.lineTo(-2, 40); x.closePath(); x.fill();
+  x.beginPath(); x.moveTo(2, 10); x.lineTo(17, 36); x.lineTo(13, 48); x.lineTo(2, 40); x.closePath(); x.fill();
+  x.fillStyle = '#b52428';
+  x.fillRect(-2, 10, 4, 34);
+  x.restore();
 }
-function aimPoint(now) {
-  const a = cv.aim, lvl = LEVELS[st.g?.level || st.level];
-  const t = (now - a.t0) / 1000;
-  const A = lvl.wobble * Math.min(4, 1 + Math.max(0, t - 1.5) * 0.9); // nach 1,5 s wird die Hand unruhig
-  const w = wobble(t, A, a.ph);
-  return { x: a.bx + w.x, y: a.by + a.oy + w.y, A };
+
+// Steckender Dart, von vorne gesehen
+function drawStuck(x, d, i, fresh) {
+  x.fillStyle = 'rgba(0,0,0,.45)';
+  x.beginPath(); x.ellipse(d.x + 5, d.y + 7, 6, 4, .6, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#1d1d1d'; x.lineWidth = 2.2;
+  x.beginPath(); x.moveTo(d.x, d.y); x.lineTo(d.x + 9, d.y + 11); x.stroke();
+  x.fillStyle = '#e23b3b';
+  x.beginPath(); x.moveTo(d.x + 9, d.y + 11); x.lineTo(d.x + 19, d.y + 11); x.lineTo(d.x + 9, d.y + 21); x.closePath(); x.fill();
+  x.fillStyle = fresh ? '#fff' : '#f2c14e'; x.strokeStyle = '#1a1a1a'; x.lineWidth = 1.4;
+  x.beginPath(); x.arc(d.x, d.y, 4.2, 0, Math.PI * 2); x.fill(); x.stroke();
+  x.fillStyle = '#1a1a1a'; x.font = 'bold 6px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(String(i + 1), d.x, d.y + 0.3);
 }
 
 function draw() {
   if (!cv.ctx) return;
   const x = cv.ctx, px = cv.size * cv.dpr, s = px / (2 * R.board);
   x.setTransform(1, 0, 0, 1, 0, 0);
-  x.clearRect(0, 0, px, px);
+  x.clearRect(0, 0, cv.el.width, cv.el.height);
   x.drawImage(cv.cache, 0, 0);
   x.translate(px / 2, px / 2);
   x.scale(s, s);
   const g = st.g;
-  // geworfene Darts
-  (g?.darts || []).forEach((d, i) => {
-    const last = i === g.darts.length - 1;
-    const grow = last && cv.anim ? Math.min(1, (performance.now() - cv.anim) / 160) : 1;
-    const r = 4.2 * (2.2 - 1.2 * grow);
-    x.fillStyle = 'rgba(0,0,0,.45)';
-    x.beginPath(); x.arc(d.x + 1.5, d.y + 2, r, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#f2c14e'; x.strokeStyle = '#1a1a1a'; x.lineWidth = 1.6;
-    x.beginPath(); x.arc(d.x, d.y, r, 0, Math.PI * 2); x.fill(); x.stroke();
-    x.fillStyle = '#1a1a1a'; x.font = 'bold 6px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    if (grow === 1) x.fillText(String(i + 1), d.x, d.y + 0.3);
-  });
-  // Zielkreuz
-  if (cv.aim) {
-    const p = aimPoint(performance.now());
-    x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 1.4;
-    x.beginPath(); x.arc(p.x, p.y, 9, 0, Math.PI * 2); x.stroke();
-    x.beginPath(); x.moveTo(p.x - 15, p.y); x.lineTo(p.x - 4, p.y); x.moveTo(p.x + 4, p.y); x.lineTo(p.x + 15, p.y);
-    x.moveTo(p.x, p.y - 15); x.lineTo(p.x, p.y - 4); x.moveTo(p.x, p.y + 4); x.lineTo(p.x, p.y + 15); x.stroke();
-    x.fillStyle = '#e23b3b'; x.beginPath(); x.arc(p.x, p.y, 1.6, 0, Math.PI * 2); x.fill();
-    // Ziel-Anzeige
-    const lab = hit(p.x, p.y).label;
-    x.font = 'bold 15px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    const ty = p.y < -150 ? p.y + 30 : p.y - 28;
-    const w = x.measureText(lab).width + 12;
-    x.fillStyle = 'rgba(13,18,16,.85)'; x.fillRect(p.x - w / 2, ty - 10, w, 20);
-    x.fillStyle = '#f2c14e'; x.fillText(lab, p.x, ty + 1);
+  // Wurfzone
+  const zg = x.createLinearGradient(0, zoneTop, 0, zoneBottom);
+  zg.addColorStop(0, 'rgba(255,255,255,0)'); zg.addColorStop(1, 'rgba(255,255,255,.05)');
+  x.fillStyle = zg; x.fillRect(-R.board, zoneTop + 4, 2 * R.board, zoneBottom - zoneTop);
+  x.strokeStyle = 'rgba(242,193,78,.25)'; x.setLineDash([6, 8]); x.lineWidth = 1.5;
+  x.beginPath(); x.moveTo(-R.board + 20, zoneTop + 14); x.lineTo(R.board - 20, zoneTop + 14); x.stroke();
+  x.setLineDash([]);
+  // Flugbahn des letzten Wurfs
+  if (cv.trail && g?.darts.length) {
+    x.strokeStyle = 'rgba(242,193,78,.18)'; x.lineWidth = 3;
+    x.beginPath(); x.moveTo(cv.trail.x0, cv.trail.y0); x.lineTo(cv.trail.x1, cv.trail.y1); x.stroke();
   }
-  // Hinweis bei Spielerwechsel
+  // steckende Darts
+  const stuck = (g?.darts || []).slice(0, cv.fly?.remote ? -1 : undefined);
+  stuck.forEach((d, i) => drawStuck(x, d, i, i === g.darts.length - 1));
+  // fliegender Dart
+  if (cv.fly) {
+    const f = cv.fly, t = Math.min(1, (performance.now() - f.t0) / f.dur), e = 1 - (1 - t) ** 2;
+    const fx = f.x0 + (f.x1 - f.x0) * e, fy = f.y0 + (f.y1 - f.y0) * e - Math.sin(Math.PI * t) * 25;
+    drawDart(x, fx, fy, 1.3 - 0.95 * e, f.ang);
+  }
+  // Dart in der Hand oder auf dem Ruheplatz
+  const canThrow = g && !g.pending && !g.winner && myTurn() && !cv.fly && g.darts.length < 3;
+  if (canThrow) {
+    const p = cv.hold ? cv.hold.pos : REST;
+    drawDart(x, p.x, p.y, 1.3, 0);
+    if (!cv.hold) {
+      x.fillStyle = 'rgba(243,234,215,.55)'; x.font = '600 15px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText('↑ wischen zum Werfen', 0, zoneBottom - 16);
+    }
+  }
+  // Hinweise in der Wurfzone
   if (g?.pending && !g.winner && myTurn()) {
-    x.fillStyle = 'rgba(13,18,16,.72)';
-    x.fillRect(-R.board, 150, 2 * R.board, 60);
-    x.fillStyle = '#f3ead7'; x.font = 'bold 17px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(`Tippen: ${g.players[(g.cur + 1) % g.players.length].name} ist dran`, 0, 180);
+    x.fillStyle = '#f3ead7'; x.font = 'bold 18px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(`Tippen: ${g.players[(g.cur + 1) % g.players.length].name} ist dran`, 0, (zoneTop + zoneBottom) / 2 + 10);
+  } else if (g && !g.winner && !myTurn()) {
+    x.fillStyle = 'rgba(243,234,215,.6)'; x.font = '600 16px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(`${g.players[g.cur].name} wirft …`, 0, (zoneTop + zoneBottom) / 2 + 10);
   }
+}
+
+// Flug beenden (auch per Zeitgeber, falls die Animation pausiert, z. B. weil der Tab im Hintergrund ist)
+function finishFly(f) {
+  if (cv.fly !== f) return;
+  cv.fly = null;
+  if (!f.remote) throwDart(f.x1, f.y1);
+  draw();
+}
+function startFly(f) {
+  cv.fly = f;
+  setTimeout(() => finishFly(f), f.dur + 60);
+  kick();
 }
 
 function loop() {
   draw();
-  if (cv.aim || (cv.anim && performance.now() - cv.anim < 200)) cv.raf = requestAnimationFrame(loop);
-  else { cv.raf = 0; cv.anim = 0; draw(); }
+  if (cv.fly && performance.now() - cv.fly.t0 >= cv.fly.dur) finishFly(cv.fly);
+  if (cv.hold || cv.fly) cv.raf = requestAnimationFrame(loop);
+  else { cv.raf = 0; draw(); }
 }
 const kick = () => { if (!cv.raf) cv.raf = requestAnimationFrame(loop); };
 
@@ -448,23 +509,33 @@ function toMm(e) {
   const r = cv.el.getBoundingClientRect(), s = scale();
   return { x: (e.clientX - r.left - cv.size / 2) / s, y: (e.clientY - r.top - cv.size / 2) / s };
 }
+// Dart bleibt in der Wurfzone und etwas über dem Finger, damit man ihn sieht
+function dartPos(p, touch) {
+  return {
+    x: Math.max(-R.board + 25, Math.min(R.board - 25, p.x)),
+    y: Math.max(zoneTop + 70, Math.min(zoneBottom - 50, p.y - (touch ? 45 : 20))),
+  };
+}
 function onDown(e) {
   const g = st.g;
   if (!g || g.winner) return;
   e.preventDefault();
   if (!myTurn()) { ctx.toast(`${g.players[g.cur].name} ist dran.`); return; }
   if (g.pending) { nextPlayer(); return; }
+  if (cv.fly || g.darts.length >= 3) return;
   const p = toMm(e);
-  // Auf dem Handy liegt das Zielkreuz über dem Finger, damit man es sieht
-  const oy = e.pointerType === 'touch' ? -55 / scale() : 0;
-  cv.aim = { bx: p.x, by: p.y, oy, t0: performance.now(), ph: [0, 1, 2, 3].map(() => Math.random() * 6.28), id: e.pointerId };
+  const touch = e.pointerType === 'touch';
+  cv.hold = { id: e.pointerId, touch, pos: dartPos(p, touch), samples: [{ t: performance.now(), x: p.x, y: p.y }] };
   try { cv.el.setPointerCapture(e.pointerId); } catch { /* egal */ }
   kick();
 }
 function onMove(e) {
-  if (!cv.aim || e.pointerId !== cv.aim.id) return;
-  const p = toMm(e);
-  cv.aim.bx = p.x; cv.aim.by = p.y;
+  const h = cv.hold;
+  if (!h || e.pointerId !== h.id) return;
+  const p = toMm(e), now = performance.now();
+  h.samples.push({ t: now, x: p.x, y: p.y });
+  while (h.samples.length > 2 && now - h.samples[0].t > 150) h.samples.shift();
+  h.pos = dartPos(p, h.touch);
 }
 function gauss() {
   let u = 0, v = 0;
@@ -472,14 +543,36 @@ function gauss() {
   while (!v) v = Math.random();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
+// Schwung der letzten ~90 ms in mm/s
+function velocity(h, now) {
+  const recent = h.samples.filter(p => now - p.t <= 90);
+  const a = recent.length >= 2 ? recent[0] : h.samples[Math.max(0, h.samples.length - 2)];
+  const b = h.samples[h.samples.length - 1];
+  const dt = Math.max(0.008, (b.t - a.t) / 1000);
+  return { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt };
+}
 function onUp(e) {
-  if (!cv.aim || e.pointerId !== cv.aim.id) return;
-  const p = aimPoint(performance.now());
-  cv.aim = null;
-  const spread = LEVELS[st.g.level].spread;
-  cv.anim = performance.now();
-  throwDart(p.x + gauss() * spread, p.y + gauss() * spread);
-  kick();
+  const h = cv.hold;
+  if (!h || e.pointerId !== h.id) return;
+  cv.hold = null;
+  const now = performance.now();
+  const p = toMm(e);
+  h.samples.push({ t: now, x: p.x, y: p.y });
+  const { vx, vy } = velocity(h, now);
+  const speed = Math.hypot(vx, vy);
+  if (vy > -300 || speed < 400) { // kein richtiger Wurf: Dart zurücklegen
+    if (Math.abs(p.y - h.samples[0].y) > 15) ctx.toast('Mehr Schwung! Schnell nach oben wischen und loslassen.');
+    draw();
+    return;
+  }
+  // Richtung = Wischrichtung, Weite = Schwung (stärker -> weiter oben)
+  // dist = wie weit der Dart nach oben fliegt: normaler Schwung (V0) -> Höhe des Bulls
+  const lvl = LEVELS[st.g.level];
+  const dist = h.pos.y + RANGE * Math.log(speed / V0) / Math.log(BASE);
+  const lx = h.pos.x + (vx / -vy) * dist + gauss() * lvl.spread;
+  const ly = h.pos.y - dist + gauss() * lvl.spread;
+  cv.trail = { x0: h.pos.x, y0: h.pos.y, x1: lx, y1: ly };
+  startFly({ x0: h.pos.x, y0: h.pos.y, x1: lx, y1: ly, t0: now, dur: 230, ang: Math.atan2(lx - h.pos.x, -(ly - h.pos.y)) });
 }
 
 // ---------- Ansichten ----------
@@ -527,8 +620,9 @@ function renderPlay() {
       ${g.pending && !g.winner && myTurn() ? `<button class="btn primary" data-g="next">Weiter: ${esc(g.players[(g.cur + 1) % g.players.length].name)} →</button>` : ''}
       <button class="btn small danger" data-g="quit">${st.online ? (room()?.host === DEV ? 'Spiel für alle beenden' : 'Verlassen') : 'Spiel beenden'}</button>
     </div>
-    <p class="muted small g-help">Finger oder Maus auf die Scheibe drücken, zielen, <b>loslassen = werfen</b>.
-    Das Zielkreuz wackelt etwas, und je länger du hältst, desto mehr zittert die Hand.
+    <p class="muted small g-help">Dart unten antippen und <b>mit Schwung nach oben wischen</b>.
+    Die Richtung bestimmt links/rechts, der Schwung die Höhe: sanft = unten, kräftig = oben.
+    Du kannst den Dart vorher zur Seite schieben.
     ${g.mode === 'jagd' ? '' : g.doubleOut ? 'Zum Schluss musst du genau auf 0 kommen und dabei ein Doppel (äußerer Ring oder Bull) treffen.' : 'Wer zuerst genau auf 0 kommt, gewinnt.'}</p>`;
   setupCanvas();
 }

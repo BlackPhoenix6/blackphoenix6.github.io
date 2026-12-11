@@ -227,7 +227,7 @@ details summary { cursor: pointer; color: var(--gold); font-weight: 600; }
 /* Dart-Minispiel */
 [hidden] { display: none !important; }
 .g-wrap { flex-wrap: wrap; }
-.g-check { display: flex; gap: 8px; align-items: center; font-size: .9rem; margin-top: 8px; }
+.g-check { display: flex; flex-direction: row; gap: 8px; align-items: center; font-size: .9rem; margin-top: 8px; color: var(--text); }
 .g-check input[type=checkbox] { width: 18px; height: 18px; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--red); }
 .g-play { display: flex; flex-direction: column; align-items: center; }
 .g-top, .g-bottom { width: 100%; max-width: 520px; }
@@ -246,7 +246,7 @@ details summary { cursor: pointer; color: var(--gold); font-weight: 600; }
 .g-total { font-weight: 800; min-width: 44px; text-align: right; }
 .g-msg { min-height: 1.5em; text-align: center; font-size: .9rem; margin: 6px 0 4px; }
 .g-boardwrap { width: 100%; display: flex; justify-content: center; }
-.g-board { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; border-radius: 50%; display: block; }
+.g-board { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; display: block; }
 .g-btns { justify-content: center; margin-top: 10px; }
 .g-btns .btn:disabled { opacity: .4; cursor: default; }
 .g-help { text-align: center; margin-top: 8px; }
