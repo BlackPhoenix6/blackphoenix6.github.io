@@ -20,6 +20,8 @@ Dazu gibt es eine Rangliste und Statistiken.
 | `style.css` | Aussehen |
 | `app.js` | Die ganze Logik: Tippen, Rangliste, Statistik, Admin |
 | `store.js` | Speichern: Firebase (online) oder Demo-Modus (nur im Browser) |
+| `game.js` | Dart-Minispiel (Scheibe, Würfe, Online-Räume) |
+| `cup.js` | Dart-Cup: Anmeldung, Gruppen, Bracket, Fristen |
 | `config.js` | **Hier kommt die Firebase-Konfiguration rein** |
 | `firestore.rules` | Regeln für die Datenbank (in Firebase einfügen) |
 
@@ -111,3 +113,20 @@ der Schwung die Höhe (sanft = unten, kräftig = oben). Abstimmen lässt sich da
 - **Online:** Jeder spielt am eigenen Handy. Einer erstellt ein Spiel, die anderen tippen auf „Mitspielen“.
   Der Spielstand liegt in der Datenbank unter `meta/game_CODE` und wird gelöscht, wenn der Ersteller das Spiel beendet.
   Räume ohne Aktivität werden nach 3 Stunden ausgeblendet und später automatisch aufgeräumt.
+
+## Dart-Cup (Reiter „Dart-Cup 🏆“)
+
+Ein eigenes Turnier im Minispiel. Alles steht im Dokument `meta/cup`; Tabellen, Bracket, Fristen und
+Sieger rechnet `cup.js` bei jedem Anzeigen daraus neu aus. Niemand muss Runden von Hand anlegen.
+
+- **Anmeldung:** offen, bis der Admin (Admin-PIN entsperrt) auf „Auslosen & Turnier starten“ drückt.
+  Spätere Anmeldungen landen auf der Nachrückerliste; der Admin kann Nachrücker für jemanden einsetzen.
+- **Format:** Gruppen (jeder gegen jeden), die Besten kommen ins K.-o.-Bracket (über Kreuz gesetzt).
+  Gruppenzahl, Weiterkommende, Spielmodus und Fristen stellt der Admin vor dem Start ein.
+- **Spielen:** live (Online-Raum mit Cup-Kennung, Ergebnis trägt der Ersteller des Raums ein) oder allein:
+  Jeder wirft seine Partie, weniger Darts gewinnt. Der Fortschritt wird nach jedem Dart gespeichert.
+- **Fristen:** Gruppenphase X Tage, jedes K.-o.-Spiel Y Tage ab dem Moment, in dem beide Gegner feststehen
+  (jeweils bis 23:59). Danach: Wer fertig gespielt hat, gewinnt kampflos, sonst entscheidet ein festes Los.
+- **Admin:** Fristen verlängern, Sieger von Hand festlegen, Nachrücker einsetzen, neues Turnier vorbereiten.
+- Die Datenbank-Regeln erlauben Schreiben nur bis Ende Februar 2027 (`firestore.rules`). Für einen späteren
+  Cup das Datum dort verlängern und die Regeln in der Firebase-Konsole neu veröffentlichen.

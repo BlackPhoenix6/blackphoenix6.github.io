@@ -163,7 +163,7 @@ function nextPlayer() {
 }
 
 function undo() {
-  if (!st.history.length || (st.online && !myTurn())) return;
+  if (st.cup || room()?.cup || !st.history.length || (st.online && !myTurn())) return;
   const seq = st.g.seq;
   st.g = JSON.parse(st.history.pop());
   st.g.seq = seq;
@@ -180,6 +180,11 @@ function myTurn() {
 
 function afterChange(remote = false) {
   if (st.online && !remote) pushState();
+  if (st.cup?.kind === 'solo') {
+    cupSave();
+    const g = st.g;
+    if (g.pending && !g.winner) setTimeout(() => { if (st.g === g && g.pending) nextPlayer(); }, 1300);
+  }
   if (st.online && !remote && st.g.pending && !st.g.winner) {
     // online geht es nach kurzer Pause automatisch weiter
     const seq = st.g.seq;
@@ -198,8 +203,19 @@ function afterChange(remote = false) {
 // Gleiche Spiel-ID = gleicher Eintrag, deshalb landet ein Spiel nie doppelt in der Liste.
 function saveResult() {
   const g = st.g, store = ctx.store();
-  if (!store || !g?.winner || !g.id) return;
+  if (!store || !g?.winner || !g.id || st.cup?.kind === 'solo') return;
   if (st.online && room()?.host !== DEV) return; // online speichert nur, wer das Spiel erstellt hat
+  const cu = room()?.cup;
+  if (cu && !st.cupSaved?.[g.id]) { // Live-Spiel im Cup: Ergebnis ins Turnier eintragen
+    st.cupSaved = { ...(st.cupSaved || {}), [g.id]: true };
+    const stat = p => p ? { rest: p.score, darts: p.darts, scored: p.scored, best: p.best, turns: p.turns } : null;
+    const side = g.winner === cu.a ? 'a' : g.winner === cu.b ? 'b' : null;
+    if (side) {
+      store.set('meta', 'cup', { res: { [cu.mid]: { live: { winner: side, ts: Date.now(),
+        a: stat(g.players.find(p => p.name === cu.a)), b: stat(g.players.find(p => p.name === cu.b)) } } } })
+        .catch(err => { console.error(err); ctx.toast('Cup-Ergebnis konnte nicht gespeichert werden!'); });
+    }
+  }
   const jagd = g.mode === 'jagd';
   const top = jagd ? Math.max(...g.players.map(p => p.score)) : 0;
   const date = new Date().toISOString().slice(0, 10);
@@ -249,8 +265,8 @@ function pushState() {
 function onlineName() {
   return (ctx.me() || st.myName || '').trim();
 }
-async function createRoom() {
-  const name = onlineName();
+async function createRoom(nameArg, extra = null) {
+  const name = (nameArg || onlineName()).trim();
   if (!name) { ctx.toast('Gib zuerst deinen Namen ein.'); return; }
   const code = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
   setOnline({ code });
@@ -259,14 +275,19 @@ async function createRoom() {
     if (id.startsWith('game_') && Date.now() - (r?.updated || 0) > 12 * 3600 * 1000) ctx.store().remove('meta', id).catch(() => {});
   }
   await roomSet({ code, host: DEV, hostName: name, mode: st.mode, doubleOut: st.doubleOut, level: st.level,
-    status: 'lobby', state: '', created: Date.now(), members: { [DEV]: { name, t: Date.now() } } });
+    status: 'lobby', state: '', created: Date.now(), members: { [DEV]: { name, t: Date.now() } }, ...(extra || {}) });
   st.screen = 'lobby'; render();
 }
-async function joinRoom(code, spectator = false) {
-  const name = onlineName();
+async function joinRoom(code, spectator = false, nameArg = '') {
+  const name = (nameArg || onlineName()).trim();
+  const r = ctx.meta()?.[roomId(code)];
+  // Cup-Spiele: mitspielen dürfen nur die beiden Gegner, alle anderen schauen zu
+  if (r?.cup && !spectator && ![r.cup.a, r.cup.b].includes(name)) {
+    spectator = true;
+    ctx.toast(`Das ist ein Cup-Spiel von ${r.cup.a} und ${r.cup.b}. Du schaust zu.`);
+  }
   if (!spectator && !name) { ctx.toast('Gib zuerst deinen Namen ein.'); return; }
   setOnline({ code, spectator });
-  const r = ctx.meta()?.[roomId(code)];
   if (!spectator && r?.status === 'lobby') {
     if (members(r).length >= MAX_PLAYERS && !r.members?.[DEV]) { ctx.toast('Das Spiel ist schon voll.'); setOnline(null); return; }
     await roomSet({ members: { [DEV]: { name, t: r.members?.[DEV]?.t || Date.now() } } });
@@ -278,7 +299,7 @@ function leaveRoom() {
   const r = room();
   if (r && r.host === DEV) ctx.store().remove('meta', roomId(st.online.code)).catch(() => {});
   else if (r && r.status === 'lobby' && r.members?.[DEV]) roomSet({ members: { [DEV]: null } });
-  setOnline(null); st.g = null; st.screen = 'setup'; render();
+  setOnline(null); st.g = null; st.cup = null; st.screen = 'setup'; render();
 }
 function startOnline(again = false) {
   const r = room();
@@ -331,6 +352,7 @@ const cv = { el: null, ctx: null, size: 0, dpr: 1, cache: null, hold: null, fly:
 
 function setupCanvas() {
   const wrap = root.querySelector('.g-boardwrap');
+  if (!wrap || !wrap.clientWidth) return; // Reiter gerade unsichtbar: später beim Anzeigen
   // so groß wie möglich, aber ganz sichtbar (Seite oben gescrollt)
   const top = wrap.getBoundingClientRect().top + window.scrollY;
   const availH = Math.max(380, window.innerHeight - top - 10);
@@ -621,6 +643,8 @@ function renderPlay() {
         <div class="g-ps">${q.score}</div>
         <div class="g-pa">Ø ${avg(q)}${jagd ? ` · ${q.turns.length}/${MODES.jagd.turns}` : ''}</div>
       </div>`).join('')}</div>
+    ${st.cup?.kind === 'solo' ? `<div class="g-online">🏆 Dart-Cup · ${esc(st.cup.title)} · Allein-Partie gegen ${esc(st.cup.opp)}: Weniger Darts gewinnt.</div>` : ''}
+    ${room()?.cup ? `<div class="g-online">🏆 Dart-Cup · ${esc(room().cup.title || '')} · ${esc(room().cup.a)} gegen ${esc(room().cup.b)}</div>` : ''}
     ${st.online ? `<div class="g-online">🌐 Online · Code <b>${esc(st.online.code)}</b> · ${myTurn() ? '<span class="g-you">Du bist dran!</span>' : st.online.spectator ? 'Du schaust zu' : `Warte auf ${esc(p.name)} …`}</div>` : ''}
     <div class="g-turn">
       <div class="g-who"><b>${esc(p.name)}</b> <span class="muted">${jagd ? `Aufnahme ${turnNo} von ${MODES.jagd.turns}` : 'wirft'}</span></div>
@@ -631,9 +655,9 @@ function renderPlay() {
 
   root.querySelector('.g-bottom').innerHTML = `
     <div class="row g-btns">
-      <button class="btn small" data-g="undo" ${st.history.length && myTurn() ? '' : 'disabled'}>↶ Rückgängig</button>
+      ${st.cup || room()?.cup ? '' : `<button class="btn small" data-g="undo" ${st.history.length && myTurn() ? '' : 'disabled'}>↶ Rückgängig</button>`}
       ${g.pending && !g.winner && myTurn() ? `<button class="btn primary" data-g="next">Weiter: ${esc(g.players[(g.cur + 1) % g.players.length].name)} →</button>` : ''}
-      <button class="btn small danger" data-g="quit">${st.online ? (room()?.host === DEV ? 'Spiel für alle beenden' : 'Verlassen') : 'Spiel beenden'}</button>
+      ${st.cup?.kind === 'solo' ? '<button class="btn small" data-g="cuppause">⏸ Pause (später weiter)</button>' : `<button class="btn small danger" data-g="quit">${st.online ? (room()?.host === DEV ? 'Spiel für alle beenden' : 'Verlassen') : 'Spiel beenden'}</button>`}
     </div>
     <p class="muted small g-help">Dart unten antippen und <b>mit Schwung nach oben wischen</b>.
     Die Richtung bestimmt links/rechts, der Schwung die Höhe: sanft = unten, kräftig = oben.
@@ -760,7 +784,7 @@ function onlineBox() {
     const ms = members(r);
     const info = `${esc(MODES[r.mode]?.label || r.mode)}${r.doubleOut && r.mode !== 'jagd' ? ' · Double-Out' : ''} · ${LEVELS[r.level]?.label || ''}`;
     return `<li class="g-room">
-      <div><b>Spiel von ${esc(r.hostName)}</b> <span class="muted small">· ${info}</span>
+      <div><b>${r.cup ? `🏆 Cup: ${esc(r.cup.a)} – ${esc(r.cup.b)}` : `Spiel von ${esc(r.hostName)}`}</b> <span class="muted small">· ${info}</span>
         <div class="muted small">${ms.map(m => esc(m.name)).join(', ')}${r.status === 'lobby' ? ' · wartet auf Mitspieler' : ' · läuft'}</div></div>
       ${r.status === 'lobby'
         ? `<button class="btn small primary" data-g="join" data-v="${esc(r.code)}">${r.members?.[DEV] ? 'Zurück' : 'Mitspielen'}</button>`
@@ -786,9 +810,10 @@ function renderLobby() {
   <section class="card g-lobby">
     <h2>🌐 Spiel von ${esc(r.hostName)}</h2>
     <p class="muted small">${esc(MODES[r.mode]?.label || r.mode)}${r.doubleOut && r.mode !== 'jagd' ? ' · Double-Out' : ''} · ${LEVELS[r.level]?.label || ''} · Code <b>${esc(r.code)}</b></p>
-    <h3 class="mt">Dabei (${ms.length}/${MAX_PLAYERS})</h3>
+    <h3 class="mt">Dabei (${ms.length}/${r.cup ? 2 : MAX_PLAYERS})</h3>
     <ol class="g-members">${ms.map(m => `<li>${esc(m.name)}${m.dev === r.host ? ' <span class="muted small">(erstellt)</span>' : ''}${m.dev === DEV ? ' <span class="muted small">← du</span>' : ''}</li>`).join('')}</ol>
-    <p class="muted small">Die anderen öffnen die Website, gehen auf „Minispiel“ und tippen bei diesem Spiel auf „Mitspielen“.</p>
+    <p class="muted small">${r.cup ? `Cup-Spiel: ${esc(r.cup.a === r.hostName ? r.cup.b : r.cup.a)} sieht im Reiter „Dart-Cup“ den Knopf „Live beitreten“. Schick am besten kurz eine Nachricht!`
+      : 'Die anderen öffnen die Website, gehen auf „Minispiel“ und tippen bei diesem Spiel auf „Mitspielen“.'}</p>
     <div class="row mt">
       ${host ? `<button class="btn primary" data-g="ostart" ${ms.length >= 2 ? '' : 'disabled'}>${ms.length >= 2 ? 'Spiel starten' : 'Warte auf Mitspieler …'}</button>`
         : `<span class="muted">Warte, bis ${esc(r.hostName)} das Spiel startet …</span>`}
@@ -799,6 +824,21 @@ function renderLobby() {
 
 function renderOver() {
   const g = st.g;
+  if (st.cup?.kind === 'solo') {
+    const p = g.players[0];
+    root.innerHTML = `
+    <section class="card g-over">
+      <div class="g-trophy">🎯</div>
+      <h2>Geschafft!</h2>
+      <p>Du hast ${MODES[g.mode].label} in <b>${p.darts} Darts</b> gecheckt (Ø ${avg(p)}, beste Aufnahme ${p.best}).</p>
+      <p class="muted small">Gegen ${esc(st.cup.opp)} gewinnt, wer weniger Darts braucht. Das Ergebnis siehst du im Cup, sobald ${esc(st.cup.opp)} auch gespielt hat.</p>
+      <div class="small mt" style="text-align:left"><b>Aufnahmen</b> <span class="muted">(✗ = überworfen)</span></div>
+      ${turnTable(g.players)}
+      <div class="row mt" style="justify-content:center"><button class="btn primary" data-g="cupback">Zurück zum Cup</button></div>
+    </section>`;
+    return;
+  }
+  const cupRoom = room()?.cup;
   const jagd = g.mode === 'jagd';
   const ranked = [...g.players].sort((a, b) => jagd ? b.score - a.score : a.score - b.score);
   root.innerHTML = `
@@ -813,7 +853,7 @@ function renderOver() {
     <div class="small mt" style="text-align:left"><b>Aufnahmen</b> <span class="muted">(✗ = überworfen)</span></div>
     ${turnTable(g.players)}
     <div class="row mt" style="justify-content:center">
-      ${st.online
+      ${cupRoom ? '<button class="btn primary" data-g="cupback">Zurück zum Cup</button>' : st.online
         ? (room()?.host === DEV ? '<button class="btn primary" data-g="oagain">Revanche starten</button>' : '<span class="muted small">Revanche kann starten, wer das Spiel erstellt hat.</span>')
           + '<button class="btn" data-g="leave">Verlassen</button>'
         : `<button class="btn primary" data-g="again">Nochmal</button>
@@ -826,6 +866,7 @@ function renderOver() {
 }
 
 function render() {
+  if (!root) return; // Reiter wurde noch nie geöffnet
   if (st.screen === 'lobby' && st.online) renderLobby();
   else if (st.screen === 'play' && st.g) renderPlay();
   else if (st.screen === 'over' && st.g) renderOver();
@@ -867,6 +908,8 @@ function onClick(e) {
     newGame(); render(); window.scrollTo(0, 0);
   }
   else if (a === 'setup') { st.g = null; st.screen = 'setup'; render(); }
+  else if (a === 'cuppause') { st.g = null; st.cup = null; st.screen = 'setup'; render(); location.hash = '#cup'; }
+  else if (a === 'cupback') { if (st.online) leaveRoom(); else { st.g = null; st.cup = null; st.screen = 'setup'; render(); } location.hash = '#cup'; }
   else if (a === 'statmode') { st.statMode = v; st.histN = 8; render(); }
   else if (a === 'histmore') { st.histN = (st.histN || 8) + 15; render(); }
 }
@@ -890,6 +933,43 @@ function onSubmit(e) {
   if (!st.sel.includes(n) && st.sel.length < MAX_PLAYERS) st.sel.push(n);
   render();
   root.querySelector('[name=guest]')?.focus();
+}
+
+// ---------- Dart-Cup ----------
+// Allein-Partie: Fortschritt wird nach jedem Dart in meta/cup.res[Spiel][Seite] gespeichert.
+function cupSave() {
+  const g = st.g, p = g.players[0];
+  const prog = {
+    rest: p.score, darts: p.darts, scored: p.scored, best: p.best, turns: p.turns,
+    cur: g.pending || g.winner ? [] : g.darts, turnStart: g.pending ? p.score : g.turnStart,
+    done: !!g.winner, ts: Date.now(),
+  };
+  ctx.store().set('meta', 'cup', { res: { [st.cup.mid]: { [st.cup.side]: prog } } })
+    .catch(err => { console.error(err); ctx.toast('Speichern hat nicht geklappt. Internet prüfen!'); });
+}
+export function cupSolo(c, o) {
+  ctx = c;
+  if (st.online) leaveRoom();
+  st.cup = { kind: 'solo', mid: o.mid, side: o.side, title: o.title, opp: o.opp };
+  newGame([{ name: o.name, dev: '' }], { mode: o.mode, doubleOut: o.doubleOut, level: o.level });
+  const p = st.g.players[0], pr = o.prog;
+  if (pr && Number.isFinite(pr.rest)) { // angefangene Partie fortsetzen
+    Object.assign(p, { score: pr.rest, darts: pr.darts || 0, scored: pr.scored || 0, best: pr.best || 0, turns: pr.turns || [] });
+    st.g.darts = pr.cur || [];
+    st.g.turnStart = pr.turnStart ?? pr.rest;
+  }
+  if (root) render();
+}
+// Live-Spiel: offenen Raum für dieses Spiel betreten oder einen neuen erstellen
+export async function cupLive(c, o) {
+  ctx = c;
+  st.cup = null;
+  const r = openRooms().find(x => x.cup?.mid === o.mid && x.status !== 'over');
+  if (r && st.online?.code === r.code) { st.screen = r.status === 'lobby' ? 'lobby' : 'play'; render(); return; } // schon drin
+  if (st.online) leaveRoom();
+  if (r && (r.status === 'lobby' || r.members?.[DEV])) { await joinRoom(r.code, false, o.name); return; }
+  st.mode = o.mode; st.doubleOut = o.doubleOut; st.level = o.level;
+  await createRoom(o.name, { cup: { mid: o.mid, title: o.title, a: o.a, b: o.b } });
 }
 
 // ---------- Einbindung in die Website ----------

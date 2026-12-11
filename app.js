@@ -1,5 +1,6 @@
-import { createStore } from './store.js?v=8';
-import { showGame } from './game.js?v=8';
+import { createStore } from './store.js?v=9';
+import { showGame } from './game.js?v=9';
+import { cupView, cupClick, cupForm, cupChange, cupOpenCount } from './cup.js?v=9';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
@@ -29,7 +30,7 @@ let focusMatch = null; // Spiel, zu dem nach dem Klick im Turnierbaum gesprungen
 
 const $app = document.getElementById('app');
 const TABS = [
-  ['tippen', 'Tippen'], ['turnier', 'Turnierbaum'], ['rangliste', 'Rangliste'], ['statistik', 'Statistik'], ['spiel', 'Minispiel 🎯'], ['admin', 'Admin'],
+  ['tippen', 'Tippen'], ['turnier', 'Turnierbaum'], ['rangliste', 'Rangliste'], ['statistik', 'Statistik'], ['spiel', 'Minispiel 🎯'], ['cup', 'Dart-Cup 🏆'], ['admin', 'Admin'],
 ];
 const currentTab = () => {
   const t = location.hash.slice(1);
@@ -101,8 +102,9 @@ function render() {
   if (me && ready && !S.players[me]) { me = null; localStorage.removeItem('dwm_me'); }
 
   const tab = currentTab();
+  const cupOpen = ready ? cupOpenCount(cupCtx()) : 0;
   document.getElementById('tabs').innerHTML = TABS.map(([k, l]) =>
-    `<a href="#${k}" class="tab ${tab === k ? 'on' : ''}">${l}</a>`).join('');
+    `<a href="#${k}" class="tab ${tab === k ? 'on' : ''}">${l}${k === 'cup' && cupOpen ? ` <span class="badge">${cupOpen}</span>` : ''}</a>`).join('');
 
   document.getElementById('userbox').innerHTML = me && S.players[me]
     ? `<span class="muted">Hallo</span> <b>${esc(S.players[me].name)}</b> <button class="link" data-act="logout">wechseln</button>`
@@ -121,7 +123,7 @@ function render() {
 
   if (!ready) { $app.innerHTML = '<p class="muted">Lädt …</p>'; return; }
 
-  const views = { tippen: viewTippen, turnier: viewTurnier, rangliste: viewRangliste, statistik: viewStatistik, admin: viewAdmin };
+  const views = { tippen: viewTippen, turnier: viewTurnier, rangliste: viewRangliste, statistik: viewStatistik, admin: viewAdmin, cup: () => cupView(cupCtx()) };
   $app.innerHTML = views[tab]();
 
   // nach Klick im Turnierbaum: zum Spiel scrollen und kurz aufleuchten lassen
@@ -837,6 +839,8 @@ const changes = {
 
 // ---------- Events ----------
 $app.addEventListener('click', e => {
+  const cup = e.target.closest('[data-cup]');
+  if (cup) { e.preventDefault(); run(() => cupClick(cup)); return; }
   const el = e.target.closest('[data-act]');
   if (el && actions[el.dataset.act]) { e.preventDefault(); run(() => actions[el.dataset.act](el)); }
 });
@@ -845,6 +849,8 @@ document.getElementById('userbox').addEventListener('click', e => {
   if (el && actions[el.dataset.act]) run(() => actions[el.dataset.act](el));
 });
 $app.addEventListener('submit', e => {
+  const cf = e.target.closest('form[data-cup-form]');
+  if (cf) { e.preventDefault(); document.activeElement?.blur(); run(() => cupForm(cf)); return; }
   const f = e.target.closest('form[data-form]');
   if (!f) return;
   e.preventDefault();
@@ -852,6 +858,8 @@ $app.addEventListener('submit', e => {
   run(() => forms[f.dataset.form](f));
 });
 $app.addEventListener('change', e => {
+  const ce = e.target.closest('[data-cup-set]');
+  if (ce) { run(() => cupChange(ce)); return; }
   const el = e.target.closest('[data-change]');
   if (el) run(() => changes[el.dataset.change](el));
 });
@@ -875,6 +883,11 @@ const gameCtx = {
   ready: () => ready,
   toast,
 };
+
+const cupCtx = () => ({
+  T: S.meta.cup || null, meta: S.meta, store, admin: adminOk, tippId: me, tippName: (me && S.players[me]?.name) || '',
+  toast, render, gameCtx,
+});
 
 // ---------- Start ----------
 render();

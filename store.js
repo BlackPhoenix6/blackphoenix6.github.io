@@ -1,6 +1,6 @@
 // Datenspeicher: Firebase Firestore (online, für alle geteilt)
 // oder Demo-Modus (localStorage, nur dieser Browser).
-import { firebaseConfig } from './config.js?v=8';
+import { firebaseConfig } from './config.js?v=9';
 
 const COLLECTIONS = ['players', 'rounds', 'tips', 'meta'];
 
