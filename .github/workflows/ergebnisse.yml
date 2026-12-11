@@ -1,0 +1,18 @@
+name: WM-Ergebnisse eintragen
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # alle 15 Minuten (GitHub startet manchmal etwas später)
+  workflow_dispatch:          # auf GitHub unter "Actions" auch per Hand startbar
+
+permissions:
+  contents: read
+
+jobs:
+  ergebnisse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ergebnisse von Wikipedia holen und eintragen
+        run: python3 tools/ergebnisse.py

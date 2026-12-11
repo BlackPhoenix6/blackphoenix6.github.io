@@ -83,3 +83,14 @@ Danach <http://localhost:8123> öffnen. Ohne Firebase-Konfiguration läuft die S
 
 Browser speichern die Dateien eine Weile zwischen. Wenn du etwas änderst, zähl die Versionsnummer
 `?v=2` hoch (in `index.html`, `app.js` und `store.js`), damit alle sofort die neue Version bekommen.
+
+## Ergebnisse automatisch
+
+`tools/ergebnisse.py` läuft als GitHub Action alle 15 Minuten (`.github/workflows/ergebnisse.yml`).
+Es liest die Turnierbäume auf der englischen Wikipedia-Seite der WM und
+- trägt Ergebnisse ein, aber nur bei Spielen, die noch keins haben (Korrekturen von Hand bleiben),
+- legt Spiele der nächsten Runde an, sobald beide Spieler feststehen (ohne Uhrzeit!),
+- sperrt ein Spiel, sobald Wikipedia einen Zwischenstand zeigt.
+
+Uhrzeiten für neue Spiele trägt man im Admin-Bereich bei „Beginn“ ein.
+Läufe ansehen oder per Hand starten: Repo auf GitHub → **Actions** → „WM-Ergebnisse eintragen“.
