@@ -1,4 +1,5 @@
-import { createStore } from './store.js?v=5';
+import { createStore } from './store.js?v=6';
+import { showGame } from './game.js?v=6';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
@@ -28,7 +29,7 @@ let focusMatch = null; // Spiel, zu dem nach dem Klick im Turnierbaum gesprungen
 
 const $app = document.getElementById('app');
 const TABS = [
-  ['tippen', 'Tippen'], ['turnier', 'Turnierbaum'], ['rangliste', 'Rangliste'], ['statistik', 'Statistik'], ['admin', 'Admin'],
+  ['tippen', 'Tippen'], ['turnier', 'Turnierbaum'], ['rangliste', 'Rangliste'], ['statistik', 'Statistik'], ['spiel', 'Minispiel 🎯'], ['admin', 'Admin'],
 ];
 const currentTab = () => {
   const t = location.hash.slice(1);
@@ -111,6 +112,12 @@ function render() {
   if (loadError) banner = `<div class="banner err"><b>Datenbank-Fehler:</b> ${esc(loadError)}</div>`;
   else if (store?.mode === 'demo') banner = `<div class="banner">Demo-Modus: Es ist noch keine Datenbank verbunden. Alles wird nur in <b>diesem Browser</b> gespeichert. Wie du sie verbindest, steht in der README.</div>`;
   document.getElementById('banner').innerHTML = banner;
+
+  // Minispiel hat einen eigenen Bereich, damit ein laufendes Spiel beim Neuzeichnen nicht verloren geht
+  const $game = document.getElementById('game');
+  $app.hidden = tab === 'spiel';
+  $game.hidden = tab !== 'spiel';
+  if (tab === 'spiel') { showGame($game, gameCtx); return; }
 
   if (!ready) { $app.innerHTML = '<p class="muted">Lädt …</p>'; return; }
 
@@ -859,6 +866,15 @@ async function run(fn) {
   try { await fn(); }
   catch (err) { console.error(err); toast('Fehler: ' + (err.message || err)); }
 }
+
+const gameCtx = {
+  players: () => sortedPlayers().map(p => p.name),
+  me: () => (me && S.players[me]?.name) || null,
+  store: () => store,
+  meta: () => S.meta,
+  ready: () => ready,
+  toast,
+};
 
 // ---------- Start ----------
 render();

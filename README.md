@@ -96,3 +96,16 @@ Es liest die Turnierbäume auf der englischen Wikipedia-Seite der WM und
 
 Eine Uhrzeit, die schon drinsteht (z. B. von Hand eingetragen), wird nicht überschrieben.
 Läufe ansehen oder per Hand starten: Repo auf GitHub → **Actions** → „WM-Ergebnisse eintragen“.
+
+## Dart-Minispiel (Reiter „Minispiel 🎯“)
+
+Auf eine digitale Dartscheibe werfen: Finger oder Maus auf die Scheibe drücken, zielen, loslassen.
+Das Zielkreuz wackelt leicht, und je länger man hält, desto stärker. Auf dem Handy liegt das Kreuz über dem Finger.
+
+- **Modi:** 501 oder 301 (wahlweise mit Double-Out) sowie „Punktejagd“ (5 Aufnahmen, höchste Summe).
+  Ergebnisse der Punktejagd landen in einer Bestenliste (Datenbank: `meta/minigame`).
+- **Treffsicherheit:** Profi, Normal oder Kneipe.
+- **An einem Gerät:** bis zu 4 Spieler, das Handy wird weitergegeben.
+- **Online:** Jeder spielt am eigenen Handy. Einer erstellt ein Spiel, die anderen tippen auf „Mitspielen“.
+  Der Spielstand liegt in der Datenbank unter `meta/game_CODE` und wird gelöscht, wenn der Ersteller das Spiel beendet.
+  Räume ohne Aktivität werden nach 3 Stunden ausgeblendet und später automatisch aufgeräumt.
