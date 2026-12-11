@@ -1,4 +1,4 @@
-import { createStore } from './store.js?v=4';
+import { createStore } from './store.js?v=5';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
@@ -24,6 +24,7 @@ let bracketSec = null; // 0–7 = Sektion, 8 = Finalrunden
 let tipFilter = localStorage.getItem('dwm_filter') || 'alle';
 let tipSort = localStorage.getItem('dwm_sort') || 'zeit';
 const keepShown = new Set(); // gerade getippte Spiele bleiben sichtbar, bis man den Filter wechselt
+let focusMatch = null; // Spiel, zu dem nach dem Klick im Turnierbaum gesprungen wird
 
 const $app = document.getElementById('app');
 const TABS = [
@@ -115,6 +116,17 @@ function render() {
 
   const views = { tippen: viewTippen, turnier: viewTurnier, rangliste: viewRangliste, statistik: viewStatistik, admin: viewAdmin };
   $app.innerHTML = views[tab]();
+
+  // nach Klick im Turnierbaum: zum Spiel scrollen und kurz aufleuchten lassen
+  if (focusMatch && tab === 'tippen') {
+    const el = document.getElementById('m-' + focusMatch);
+    focusMatch = null;
+    if (el) {
+      el.scrollIntoView({ block: 'center' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 2000);
+    } else window.scrollTo(0, 0);
+  }
 }
 
 // ---------- Ansicht: Login ----------
@@ -255,7 +267,7 @@ function matchCard(r, m) {
       ${othersTips(r, m)}`;
   }
 
-  return `<article class="card match ${locked ? 'locked' : ''}">
+  return `<article class="card match ${locked ? 'locked' : ''}" id="m-${esc(m.id)}">
     <div class="mhead"><span class="small muted">${m.start ? fmtDate(m.start) : ''}</span>${status}</div>
     ${body}
   </article>`;
@@ -325,7 +337,7 @@ function brBox(ri, pos) {
     else if (isLocked(r, m)) foot = '🔒 läuft / gesperrt';
     else foot = `${m.start ? fmtShort(m.start) : 'Zeit offen'}${me ? (t ? ' · <span class="ok">getippt ✓</span>' : ' · <span class="todo">noch tippen!</span>') : ''}`;
   }
-  const click = m.virtual ? '' : `data-act="gotoround" data-id="${r.id}"`;
+  const click = m.virtual ? '' : `data-act="gotoround" data-id="${r.id}" data-mid="${esc(m.id)}"`;
   return `<div class="bm ${m.virtual ? '' : 'click'} ${res ? 'done' : ''}" ${click}>${row(1, m.p1, m.seed1, res?.a)}${row(2, m.p2, m.seed2, res?.b)}${foot ? `<div class="bfoot">${foot}</div>` : ''}</div>`;
 }
 
@@ -673,7 +685,13 @@ const actions = {
   tipfilter: el => { tipFilter = el.dataset.id; localStorage.setItem('dwm_filter', tipFilter); keepShown.clear(); render(); },
   tipsort: () => { tipSort = tipSort === 'neu' ? 'zeit' : 'neu'; localStorage.setItem('dwm_sort', tipSort); render(); },
   bracketsec: el => { bracketSec = +el.dataset.id; render(); },
-  gotoround: el => { selRound = el.dataset.id; location.hash = '#tippen'; window.scrollTo(0, 0); },
+  gotoround: el => {
+    selRound = el.dataset.id;
+    focusMatch = el.dataset.mid || null;
+    keepShown.clear();
+    if (focusMatch) keepShown.add(focusMatch); // auch sichtbar, wenn ein Filter es sonst ausblenden würde
+    if (location.hash === '#tippen') render(); else location.hash = '#tippen'; // Hash-Wechsel zeichnet neu
+  },
   adminround: el => { adminRound = el.dataset.id; render(); },
   async tip(el) {
     const { rid, mid, val } = el.dataset;

@@ -219,3 +219,7 @@ details summary { cursor: pointer; color: var(--gold); font-weight: 600; }
 .fchip.sortbtn { border-style: dashed; }
 .linkbtn { background: none; border: none; color: var(--gold); font: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
 .center { text-align: center; }
+
+/* Spiel aufleuchten lassen nach Klick im Turnierbaum */
+.match.flash { animation: flash 2s ease-out; }
+@keyframes flash { 0%, 30% { box-shadow: 0 0 0 3px var(--gold); border-color: var(--gold); } 100% { box-shadow: 0 0 0 0 transparent; } }
