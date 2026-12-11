@@ -105,6 +105,8 @@ der Schwung die Höhe (sanft = unten, kräftig = oben). Abstimmen lässt sich da
 - **Modi:** 501 oder 301 (wahlweise mit Double-Out) sowie „Punktejagd“ (5 Aufnahmen, höchste Summe).
   Ergebnisse der Punktejagd landen in einer Bestenliste (Datenbank: `meta/minigame`).
 - **Treffsicherheit:** Profi, Normal oder Kneipe.
+- **Siege & Spielverlauf:** Jedes fertige Spiel wird mit allen Aufnahmen gespeichert (`meta/minigame.games`).
+  Daraus entstehen die Siege-Tabelle (filterbar nach Modus) und der Spielverlauf. Abgebrochene Spiele zählen nicht.
 - **An einem Gerät:** bis zu 4 Spieler, das Handy wird weitergegeben.
 - **Online:** Jeder spielt am eigenen Handy. Einer erstellt ein Spiel, die anderen tippen auf „Mitspielen“.
   Der Spielstand liegt in der Datenbank unter `meta/game_CODE` und wird gelöscht, wenn der Ersteller das Spiel beendet.

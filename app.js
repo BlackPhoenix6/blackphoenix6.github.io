@@ -1,5 +1,5 @@
-import { createStore } from './store.js?v=7';
-import { showGame } from './game.js?v=7';
+import { createStore } from './store.js?v=8';
+import { showGame } from './game.js?v=8';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis

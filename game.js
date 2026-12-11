@@ -96,6 +96,7 @@ function newGame(players = st.sel.map(name => ({ name, dev: '' })), opts = st, s
     mode: opts.mode, doubleOut: opts.doubleOut && opts.mode !== 'jagd', level: opts.level,
     players: players.map(({ name, dev }) => ({ name, dev, score: m.start ?? 0, darts: 0, scored: 0, turns: [], best: 0 })),
     cur: 0, darts: [], turnStart: m.start ?? 0, pending: null, msg: '', winner: null, seq,
+    id: Math.random().toString(36).slice(2, 12), started: Date.now(),
   };
   st.history = [];
   st.saved = false;
@@ -132,7 +133,7 @@ function throwDart(x, y) {
 function endTurn(bust) {
   const g = st.g, p = g.players[g.cur];
   const total = bust ? 0 : g.darts.reduce((s, d) => s + d.h.v, 0);
-  p.turns.push(total);
+  p.turns.push(bust ? -1 : total);
   p.scored += total;
   p.best = Math.max(p.best, total);
   if (bust) g.msg = `😬 Überworfen! ${esc(p.name)} bleibt bei ${p.score}.`;
@@ -187,23 +188,37 @@ function afterChange(remote = false) {
   if (st.g.winner && st.screen === 'play') {
     // kurz die Scheibe zeigen, dann Endstand
     renderPlay();
-    setTimeout(() => { if (st.g?.winner) { st.screen = 'over'; saveHighscores(); render(); } }, 1400);
+    setTimeout(() => { if (st.g?.winner) { st.screen = 'over'; saveResult(); render(); } }, 1400);
     return;
   }
   renderPlay();
 }
 
-function saveHighscores() {
+// Fertiges Spiel speichern: Spielverlauf + Siege (meta/minigame.games) und bei der Punktejagd die Bestenliste.
+// Gleiche Spiel-ID = gleicher Eintrag, deshalb landet ein Spiel nie doppelt in der Liste.
+function saveResult() {
   const g = st.g, store = ctx.store();
-  if (st.saved || g.mode !== 'jagd' || !store) return;
+  if (!store || !g?.winner || !g.id) return;
   if (st.online && room()?.host !== DEV) return; // online speichert nur, wer das Spiel erstellt hat
-  st.saved = true;
-  const scores = {};
+  const jagd = g.mode === 'jagd';
+  const top = jagd ? Math.max(...g.players.map(p => p.score)) : 0;
   const date = new Date().toISOString().slice(0, 10);
-  for (const p of g.players) {
-    scores[Math.random().toString(36).slice(2, 10)] = { name: p.name.slice(0, 30), score: p.score, level: g.level, date };
+  const val = {
+    games: {
+      [g.id]: {
+        ts: Date.now(), mode: g.mode, level: g.level, doubleOut: !!g.doubleOut, online: !!st.online,
+        players: g.players.map(p => ({
+          name: p.name.slice(0, 30), score: p.score, darts: p.darts, scored: p.scored, best: p.best, turns: p.turns,
+          won: g.players.length > 1 && (jagd ? p.score === top : p.score === 0),
+        })),
+      },
+    },
+  };
+  if (jagd) {
+    val.scores = {};
+    g.players.forEach((p, i) => { val.scores[g.id + i] = { name: p.name.slice(0, 30), score: p.score, level: g.level, date }; });
   }
-  store.set('meta', 'minigame', { scores }).catch(err => console.error(err));
+  store.set('meta', 'minigame', val).catch(err => console.error(err));
 }
 
 // ---------- Online spielen ----------
@@ -627,6 +642,71 @@ function renderPlay() {
   setupCanvas();
 }
 
+// ---------- Siege & Spielverlauf ----------
+const allGames = () => Object.entries(ctx.meta()?.minigame?.games || {})
+  .filter(([, x]) => x && Array.isArray(x.players)).map(([id, x]) => ({ id, ...x })).sort((a, b) => b.ts - a.ts);
+const fmtWhen = ts => new Date(ts).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const gameLabel = x => `${MODES[x.mode]?.label || x.mode}${x.doubleOut && x.mode !== 'jagd' ? ' DO' : ''}`;
+const turnCell = t => t < 0 ? '<span class="g-bust" title="überworfen">✗</span>' : t >= 100 ? `<b>${t}</b>` : t;
+
+// Aufnahme für Aufnahme, eine Zeile pro Spieler
+function turnTable(players) {
+  const n = Math.max(...players.map(p => (p.turns || []).length), 0);
+  if (!n) return '';
+  return `<div class="g-tt-wrap"><table class="g-tt">
+    <tr><th></th>${Array.from({ length: n }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
+    ${players.map(p => `<tr><td>${esc(p.name)}</td>${Array.from({ length: n }, (_, i) => `<td>${p.turns?.[i] !== undefined ? turnCell(p.turns[i]) : ''}</td>`).join('')}</tr>`).join('')}
+  </table></div>`;
+}
+
+function statsBox() {
+  const games = allGames();
+  const f = st.statMode || 'alle';
+  const sel = games.filter(x => f === 'alle' || x.mode === f);
+  const by = {};
+  for (const x of sel) for (const p of x.players) {
+    const s = by[p.name] ||= { name: p.name, games: 0, wins: 0, darts: 0, scored: 0, best: 0, multi: 0 };
+    s.games++; s.darts += p.darts || 0; s.scored += p.scored || 0; s.best = Math.max(s.best, p.best || 0);
+    if (x.players.length > 1) { s.multi++; if (p.won) s.wins++; }
+  }
+  const rows = Object.values(by).sort((a, b) => b.wins - a.wins || (b.wins / (b.multi || 1)) - (a.wins / (a.multi || 1)) || b.scored / (b.darts || 1) - a.scored / (a.darts || 1));
+  const shown = sel.slice(0, st.histN || 8);
+  const chip = (k, l) => `<button class="fchip ${f === k ? 'on' : ''}" data-g="statmode" data-v="${k}">${l}</button>`;
+  return `<section class="card">
+    <h3>🏆 Siege</h3>
+    <div class="fchips">${chip('alle', 'Alle')}${chip('501', '501')}${chip('301', '301')}${chip('jagd', 'Punktejagd')}</div>
+    ${rows.length ? `<div class="g-tt-wrap"><table class="g-table g-wins">
+      <tr><th></th><th>Siege</th><th>Spiele</th><th>Quote</th><th>Ø 3 Darts</th><th>Beste</th></tr>
+      ${rows.map((r, i) => `<tr><td>${i === 0 && r.wins ? '👑 ' : ''}${esc(r.name)}</td><td><b>${r.wins}</b></td><td>${r.multi}${r.games > r.multi ? `<span class="muted small" title="Solo-Spiele"> +${r.games - r.multi}</span>` : ''}</td>
+        <td>${r.multi ? Math.round(100 * r.wins / r.multi) + ' %' : '–'}</td><td>${r.darts ? (r.scored / r.darts * 3).toFixed(1) : '–'}</td><td>${r.best}</td></tr>`).join('')}
+    </table></div>
+    <p class="muted small">Siege zählen nur in Spielen mit mindestens 2 Leuten. „+2“ = zusätzliche Solo-Spiele.</p>`
+      : '<p class="muted small mt-s">Noch keine fertigen Spiele. Sobald ein Spiel zu Ende ist, taucht es hier auf.</p>'}
+  </section>
+  ${sel.length ? `<section class="card">
+    <h3>📜 Spielverlauf</h3>
+    <div class="g-hist">${shown.map(x => {
+      const jagd = x.mode === 'jagd';
+      const ps = [...x.players].sort((a, b) => (b.won - a.won) || (jagd ? b.score - a.score : a.score - b.score));
+      return `<details class="g-game">
+        <summary>
+          <span class="g-when">${esc(fmtWhen(x.ts))}</span>
+          <span class="g-mode">${esc(gameLabel(x))}${x.online ? ' 🌐' : ''}</span>
+          <span class="g-res">${ps.map(p => `<span class="${p.won ? 'g-won' : ''}">${p.won ? '🏆 ' : ''}${esc(p.name)} <span class="muted">${p.score}</span></span>`).join(' · ')}</span>
+        </summary>
+        <div class="g-detail">
+          <div class="muted small">${LEVELS[x.level]?.label || ''} · ${jagd ? 'Punkte' : 'Restpunkte'} · Ø = Schnitt pro 3 Darts</div>
+          <table class="g-table"><tr><th></th><th>${jagd ? 'Punkte' : 'Rest'}</th><th>Ø</th><th>Beste</th><th>Darts</th></tr>
+            ${ps.map(p => `<tr><td>${esc(p.name)}</td><td>${p.score}</td><td>${p.darts ? (p.scored / p.darts * 3).toFixed(1) : '–'}</td><td>${p.best}</td><td>${p.darts}</td></tr>`).join('')}</table>
+          <div class="small mt-s"><b>Aufnahmen</b> <span class="muted">(✗ = überworfen)</span></div>
+          ${turnTable(x.players)}
+        </div>
+      </details>`;
+    }).join('')}</div>
+    ${sel.length > shown.length ? `<div class="mt-s"><button class="btn small" data-g="histmore">Ältere Spiele zeigen (${sel.length - shown.length})</button></div>` : ''}
+  </section>` : ''}`;
+}
+
 function leaderboard() {
   const all = Object.values(ctx.meta()?.minigame?.scores || {}).filter(s => s && s.level === st.level);
   all.sort((a, b) => b.score - a.score);
@@ -669,6 +749,7 @@ function renderSetup() {
     <div class="mt"><button class="btn primary g-start" data-g="start" ${st.sel.length ? '' : 'disabled'}>An diesem Gerät starten${st.sel.length ? ` (${st.sel.length} Spieler)` : ''}</button></div>
   </section>
   ${onlineBox()}
+  ${statsBox()}
   ${leaderboard()}`;
 }
 
@@ -729,6 +810,8 @@ function renderOver() {
       <tr><th></th><th>${jagd ? 'Punkte' : 'Rest'}</th><th>Ø 3 Darts</th><th>Beste Aufnahme</th><th>Darts</th></tr>
       ${ranked.map((p, i) => `<tr><td>${i + 1}. ${esc(p.name)}</td><td><b>${p.score}</b></td><td>${avg(p)}</td><td>${p.best}</td><td>${p.darts}</td></tr>`).join('')}
     </table>
+    <div class="small mt" style="text-align:left"><b>Aufnahmen</b> <span class="muted">(✗ = überworfen)</span></div>
+    ${turnTable(g.players)}
     <div class="row mt" style="justify-content:center">
       ${st.online
         ? (room()?.host === DEV ? '<button class="btn primary" data-g="oagain">Revanche starten</button>' : '<span class="muted small">Revanche kann starten, wer das Spiel erstellt hat.</span>')
@@ -738,7 +821,8 @@ function renderOver() {
       ${jagd ? '' : '<button class="btn small" data-g="undo">↶ Letzten Wurf zurück</button>'}`}
     </div>
   </section>
-  ${jagd ? leaderboard() : ''}`;
+  ${jagd ? leaderboard() : ''}
+  ${statsBox()}`;
 }
 
 function render() {
@@ -783,6 +867,8 @@ function onClick(e) {
     newGame(); render(); window.scrollTo(0, 0);
   }
   else if (a === 'setup') { st.g = null; st.screen = 'setup'; render(); }
+  else if (a === 'statmode') { st.statMode = v; st.histN = 8; render(); }
+  else if (a === 'histmore') { st.histN = (st.histN || 8) + 15; render(); }
 }
 function onSubmit(e) {
   const nf = e.target.closest('[data-g-form="name"]');
