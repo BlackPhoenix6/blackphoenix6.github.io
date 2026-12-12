@@ -1,6 +1,6 @@
-import { createStore } from './store.js?v=10';
-import { showGame } from './game.js?v=10';
-import { cupView, cupClick, cupForm, cupChange, cupOpenCount } from './cup.js?v=10';
+import { createStore } from './store.js?v=11';
+import { showGame } from './game.js?v=11';
+import { cupView, cupClick, cupForm, cupChange, cupOpenCount } from './cup.js?v=11';
 
 // ---------- Einstellungen ----------
 const POINTS_EXACT = 3;   // exaktes Satzergebnis
@@ -917,6 +917,8 @@ try {
     err => { console.error(err); loadError = err.message; render(); }
   );
   render();
+  // Ergebnisse von Wikipedia holen (nur mit echter Datenbank, nicht im Demo-Modus)
+  if (store.mode === 'firebase') import('./ergebnisse.js?v=11').then(m => m.startAutoSync()).catch(e => console.info('[Ergebnisse]', e.message));
 } catch (err) {
   console.error(err);
   loadError = 'Konnte die Datenbank nicht laden: ' + err.message;

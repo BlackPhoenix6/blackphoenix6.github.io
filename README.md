@@ -22,6 +22,7 @@ Dazu gibt es eine Rangliste und Statistiken.
 | `store.js` | Speichern: Firebase (online) oder Demo-Modus (nur im Browser) |
 | `game.js` | Dart-Minispiel (Scheibe, Würfe, Online-Räume) |
 | `cup.js` | Dart-Cup: Anmeldung, Gruppen, Bracket, Fristen |
+| `ergebnisse.js` | Holt die WM-Ergebnisse von Wikipedia und trägt sie ein |
 | `config.js` | **Hier kommt die Firebase-Konfiguration rein** |
 | `firestore.rules` | Regeln für die Datenbank (in Firebase einfügen) |
 
@@ -88,8 +89,15 @@ Browser speichern die Dateien eine Weile zwischen. Wenn du etwas änderst, zähl
 
 ## Ergebnisse automatisch
 
-`tools/ergebnisse.py` läuft als GitHub Action alle 15 Minuten (`.github/workflows/ergebnisse.yml`).
-Es liest die Turnierbäume auf der englischen Wikipedia-Seite der WM und
+Den Abgleich macht hauptsächlich die Seite selbst (`ergebnisse.js`): Wer die Seite offen hat, schaut höchstens
+alle 10 Minuten bei Wikipedia nach und trägt Fehlendes ein (nur mit echter Datenbank, nicht im Demo-Modus).
+Ist niemand auf der Seite, wird beim nächsten Öffnen nachgetragen. Probelauf ohne Speichern: Seite mit `?probe`
+öffnen, die Ausgabe steht in der Browser-Konsole.
+
+Als Reserve gibt es dasselbe als `tools/ergebnisse.py` (GitHub Action, `.github/workflows/ergebnisse.yml`).
+GitHub startet den Zeitplan dort leider nicht zuverlässig, per Hand geht es aber immer.
+
+Beide lesen die Turnierbäume auf der englischen Wikipedia-Seite der WM und
 - trägt Ergebnisse ein, aber nur bei Spielen, die noch keins haben (Korrekturen von Hand bleiben),
 - legt Spiele der nächsten Runde an, sobald beide Spieler feststehen (ohne Uhrzeit!),
 - sperrt ein Spiel, sobald Wikipedia einen Zwischenstand zeigt,

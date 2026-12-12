@@ -8,7 +8,7 @@
 // Alles steht im Dokument meta/cup. Tabellen, Bracket, Fristen und Sieger werden daraus bei jedem
 // Anzeigen neu berechnet. Deshalb muss niemand "die nächste Runde anlegen": Sobald zwei Gegner
 // feststehen, ist ihr Spiel freigeschaltet.
-import { cupSolo, cupLive } from './game.js?v=10';
+import { cupSolo, cupLive } from './game.js?v=11';
 
 const DAY = 86400000;
 const ROOM_TTL = 3 * 3600 * 1000;

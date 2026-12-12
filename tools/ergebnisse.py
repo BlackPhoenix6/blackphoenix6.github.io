@@ -125,7 +125,7 @@ def schedule_slots(text):
             continue
         date = datetime.date(int(dm.group(3)), MONTHS[dm.group(2).lower()], int(dm.group(1)))
         for tbl in re.split(r"\n\{\|", day)[1:]:
-            tm = re.search(r"session\s*\((\d{1,2}):(\d{2})\s*GMT\)", tbl, re.I)
+            tm = re.search(r"session\s*\((\d{1,2}):(\d{2})\s*(?:\[\[[^\]|]*\|)?GMT", tbl, re.I)
             if not tm:
                 continue
             gmt = datetime.datetime.combine(date, datetime.time(int(tm.group(1)), int(tm.group(2))))
